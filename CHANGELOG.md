@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.17.1
+
+- **The tests run without the Raspberry Pi programs.** Nothing changes in the apps. `devtest/run_tests.sh` compares
+  with the results saved in `devtest/fixtures/`, so the pidash, pitrack and pitrip folders aren't needed. With those
+  folders there, `run_tests.sh --fixtures` makes the saved results again.
+- The tests make their own throwaway certificates (`devtest/make_pki.sh`), and run whatever language the computer is
+  set to. Every comparison is still made: 716 checks, 0 failed, on Ubuntu 20.04 and 24.04.
+
 ## 2.17.0
 
 - **The controller's hotspot.** Android doesn't let apps switch it on, so the controller helps: its screen shows

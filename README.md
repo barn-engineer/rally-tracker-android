@@ -416,7 +416,10 @@ The two projects share only these. Change them in step, and note it in both chan
 
 ## Tests
 
-`devtest/run_tests.sh` checks the app's core against the Pi programs. It needs the pidash, pitrack and pitrip folders next to `rallydash`.
+`devtest/run_tests.sh` checks the app's core against what the Pi programs produced, saved in `devtest/fixtures/`. On
+Linux or WSL it needs Java 17, python3 with botocore, openssl and mosquitto (on Ubuntu:
+`sudo apt install openjdk-17-jdk-headless python3-botocore openssl mosquitto`). `run_tests.sh --fixtures` makes the saved
+results again; only that needs the pidash, pitrack and pitrip folders next to this one.
 - It decodes 120 ECU frames and compares each with pidash's decoding.
 - It builds 40 AWS messages and checks each matches pitrack's character for character.
 - It drives a 600-fix route and checks the distance matches pitrip's.

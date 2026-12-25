@@ -56,11 +56,11 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.17.0 it ran **716 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.17.1 it ran **716 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
-  for character, GPS parsing, trip distances), and must keep matching. But the script still **regenerates them
-  from pidash, pitrack and pitrip as folders next to this one**, and borrows pitrack's test-certificate helper;
-  the owner may not have those folders any more (see the first job below). It also compiles the Android code against stand-ins
+  for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
+  pidash, pitrack and pitrip folders next to this one. The owner's PC has no Linux in WSL (25 Dec 2026): the tests
+  ran in Docker, in an Ubuntu container with those four packages. It also compiles the Android code against stand-ins
   in `devtest/stubs/android/...`: when you use an Android API the stubs don't have, add it there (the smallest
   signature that compiles), or the test run fails.
 - What only a real device can check: Bluetooth/USB links, GPS, motion sensors, the camera, kiosk mode, Wi-Fi and
@@ -80,14 +80,6 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - 2.15.0 kiosk mode (device owner, set with `adb shell dpm set-device-owner ...`; see `KIOSK.md`);
 - 2.16.0 tablets joining without the PIN in the "Add tablets" window, and simple kiosk mode (home app + pinning);
 - 2.17.0 the controller's hotspot helper (detection may differ between phones) and the tablets' Wi-Fi page.
-
-## First job: tests without the Pi folders (2.17.1)
-
-Make `devtest/run_tests.sh` work without pidash, pitrack and pitrip: use the saved `devtest/fixtures/` as they are
-(regenerate them only if those folders are there, e.g. with a flag), and make the test certificates for the MQTT
-and credentials-provider tests with openssl directly instead of pitrack's `test_pitrack.make_pki`/`raw_style`. Keep
-every comparison. Then get the full run passing here (WSL), 716 checks or more. A test-only change still gets a new
-version (2.17.1) and a changelog entry.
 
 ## Next job: camera recordings to S3
 
