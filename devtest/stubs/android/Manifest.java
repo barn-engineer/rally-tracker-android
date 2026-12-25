@@ -1,1 +1,1 @@
-package android; public final class Manifest { public static final class permission { public static final String ACCESS_FINE_LOCATION="", BLUETOOTH_CONNECT="", BLUETOOTH_SCAN="", POST_NOTIFICATIONS="", CAMERA=""; } }
+package android; public final class Manifest { public static final class permission { public static final String ACCESS_FINE_LOCATION="", ACCESS_COARSE_LOCATION="", BLUETOOTH_CONNECT="", BLUETOOTH_SCAN="", POST_NOTIFICATIONS="", CAMERA=""; } }

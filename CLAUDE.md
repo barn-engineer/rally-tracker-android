@@ -56,7 +56,7 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.17.1 it ran **716 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.18.0 it ran **772 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. The owner's PC has no Linux in WSL (25 Dec 2026): the tests
@@ -71,29 +71,26 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 Change these in step with the other repository and note it in both changelogs: registration
 (`POST https://account.rally-tracker.co.uk/api/car/register`, `Registration.java`), the car's IoT identity
 (`veh-<guid>`, topic `RALLY/LOC/<thing>`), the tracking message format, log upload (bucket
-`rallydash-logs-<account>`, role alias `rallydash-logs`, keys under `rallydash/<thing>/<run>/`), the layout library
+`rallydash-logs-<account>`, role alias `rallydash-logs`, keys under `rallydash/<thing>/<run>/`), camera recordings (`car.json` › `video` › `upload`, `POST /api/video/upload`, keys
+under `video/<thing>/`), the layout library
 and backups, `car.json` (services, video addresses), and the APK publishing.
 
-## State at handover (2.17.0)
+## Not yet tried on real devices
 
 Built and passing the computer tests, but **not yet tried on real devices** (ask before relying on them):
 - 2.15.0 kiosk mode (device owner, set with `adb shell dpm set-device-owner ...`; see `KIOSK.md`);
 - 2.16.0 tablets joining without the PIN in the "Add tablets" window, and simple kiosk mode (home app + pinning);
-- 2.17.0 the controller's hotspot helper (detection may differ between phones) and the tablets' Wi-Fi page.
+- 2.17.0 the controller's hotspot helper (detection may differ between phones) and the tablets' Wi-Fi page;
+- 2.18.0 uploading recordings: reading the Wi-Fi's name with the screen off and after a restart, a recording cut off by
+  a real power cut, and a real upload to S3.
 
-## Next job: camera recordings to S3
+## Camera recordings (2.18.0, with rallydash-cloud 1.45.0)
 
-The owner's decision: **always record on the camera phone**, so nothing depends on a connection, **then upload**;
-and possibly **also record the live stream** on the video server.
+The owner's decisions (25 Dec 2026). They replace the earlier "always record":
 
-- Today: `CamEngine` records 5-minute MP4 segments into the app's `Movies` folder (`AndroidCam.recordDir()`), and
-  deletes the oldest when space runs low (`keep_free_mb`). Nothing is uploaded; MediaMTX doesn't record.
-- Wanted: each finished segment uploads to S3, **only on unmetered Wi-Fi** (and ideally only while charging), with
-  where it got to kept on the phone (like `Uploader`'s `upload.json`), resuming after a restart. A segment that
-  hasn't reached S3 must not be deleted for space before the ones that have.
-- Open design question: the camera phone has no AWS identity of its own (it pairs with the controller). Options:
-  the controller fetches short-lived credentials from the IoT credentials provider and passes them to its paired
-  camera; or the camera hands files to the controller to upload. Work out which with the owner.
-- Cloud side (rallydash-cloud): permission for a video prefix (e.g. `video/<thing>/...`), a retention setting or
-  lifecycle rule, a list and download (pre-signed links) on the account site, and optionally MediaMTX recording of
-  the live stream into S3. Likely part of the Camera service.
+- Recording starts only when a user switches it on (`RecSwitch`). The camera controls on the Dash and Trip stay.
+- Cars are always on mobile internet (a separate router or the phone's hotspot), so recordings upload only on a Wi-Fi
+  the owner names (`CamUploader`), never on the car's.
+- The camera holds no AWS keys: one-file links from the account service, asked for with the car's upload key.
+- Files are kept, moving to Glacier Instant Retrieval at 90 days. Storage is counted, and will be charged for later.
+- Left out: recording the live stream on the video server.

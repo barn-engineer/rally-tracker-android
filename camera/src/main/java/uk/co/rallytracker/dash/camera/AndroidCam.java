@@ -8,6 +8,11 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Environment;
@@ -29,6 +34,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -312,6 +319,51 @@ final class AndroidCam implements CamEngine.Platform, ConnectChecker {
         // Android opens its installer only from an app on the screen: this phone's RallyDash Camera, or its notification
         return CameraActivity.installNow() ? null
                 : "Open RallyDash Camera on the camera phone (or tap its update notification) to install it: Android asks there";
+    }
+
+    // ------------------------------------------------------------------ the Wi-Fi, for uploads (2.18.0)
+    /** The Wi-Fi network this phone is joined to, or null (its mobile data, or its own hotspot, isn't one). */
+    private Network wifiNetwork(ConnectivityManager cm) {
+        if (cm == null) return null;
+        for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return n;
+        }
+        return null;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public Map<String, Object> wifi() {
+        try {
+            ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
+            Network n = wifiNetwork(cm);
+            if (n == null) return Json.obj("on", false);
+            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
+            WifiInfo i = wm == null ? null : wm.getConnectionInfo();
+            String s = i == null ? null : i.getSSID();
+            // Android gives the name only with Location switched on and allowed
+            String name = s == null || s.contains("<unknown ssid>") ? null : s.replaceAll("^\"|\"$", "");
+            return Json.obj("on", true, "name", name,
+                    "metered", nc == null || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+        } catch (RuntimeException e) {
+            return Json.obj("on", false);
+        }
+    }
+
+    @Override
+    public HttpURLConnection openOnWifi(URL url) throws IOException {
+        Network n = wifiNetwork(ctx.getSystemService(ConnectivityManager.class));
+        if (n == null) throw new IOException("the Wi-Fi has gone");
+        return (HttpURLConnection) n.openConnection(url);
+    }
+
+    @Override
+    public String askWifiName() {
+        return CameraActivity.askLocation()
+                ? "Allow Location on the camera phone (Android needs it to name the Wi-Fi), then press this again"
+                : "Open RallyDash Camera on the camera phone and press this there: Android asks for Location, to name the Wi-Fi";
     }
 
     // ------------------------------------------------------------------ ConnectChecker (the library's threads)

@@ -140,27 +140,33 @@ public final class CameraService extends Service {
         main.postDelayed(noteUpdater, 2000);
     }
 
-    /** Camera (and connected device, for the USB webcam), so it keeps running with the screen off. */
+    /**
+     * Connected device (the USB webcam), camera (the phone's own), and location (2.18.0: Android names the Wi-Fi, for
+     * uploads, only to an app allowed it), so it all keeps working with the screen off. A service started at boot on newer
+     * Androids is refused some of these: the most it will give is taken, and opening the app asks again.
+     */
     @SuppressLint("InlinedApi")
     private void goForeground(Notification n) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
-            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
-            }
+        if (Build.VERSION.SDK_INT < 29) {
+            startForeground(NOTE, n);
+            return;
+        }
+        int device = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+        int cam = Build.VERSION.SDK_INT >= 30 && allowed(Manifest.permission.CAMERA) ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA : 0;
+        int loc = allowed(Manifest.permission.ACCESS_FINE_LOCATION) ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
+        for (int type : new int[]{device | cam | loc, device | cam, device | loc}) {
             try {
                 startForeground(NOTE, n, type);
+                return;
             } catch (RuntimeException e) {
-                // started at boot on newer Androids, which won't allow the camera type then: the USB webcam doesn't
-                // need it (it is a USB device, not the phone's camera)
-                Log.w("camera: foreground as camera refused (" + e.getMessage() + "): USB only");
-                startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+                Log.w("camera: foreground type " + type + " refused (" + e.getMessage() + ")");
             }
-        } else if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-        } else {
-            startForeground(NOTE, n);
         }
+        startForeground(NOTE, n, device);
+    }
+
+    private boolean allowed(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     private Notification note(String text) {
@@ -200,6 +206,8 @@ public final class CameraService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        // opened again, or just allowed something: take up whatever Android now gives
+        if (intent != null && running == this) goForeground(note(lastNote.isEmpty() ? "Starting" : lastNote));
         return START_STICKY;
     }
 

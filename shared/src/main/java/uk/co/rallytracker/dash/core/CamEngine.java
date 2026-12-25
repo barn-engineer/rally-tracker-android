@@ -65,6 +65,12 @@ public final class CamEngine {
         default void offerUpdate(Map<String, Object> update) {}
         /** 2.12.0: the control page's Install: fetch it and open Android's installer on the phone; null, or why not. */
         default String installUpdate() { return "Install it on the camera phone itself"; }
+        /** 2.18.0: the Wi-Fi this phone is on: {on, name (absent when Android won't say), metered}. */
+        default Map<String, Object> wifi() { return new LinkedHashMap<>(); }
+        /** 2.18.0: a connection made on the Wi-Fi itself, never on mobile data. */
+        default HttpURLConnection openOnWifi(URL url) throws IOException { return (HttpURLConnection) url.openConnection(); }
+        /** 2.18.0: ask Android for what it wants before it names the Wi-Fi (Location); what to tell the user. */
+        default String askWifiName() { return "Do this on the camera phone itself"; }
     }
 
     /** The camera's settings, kept in camera.json. */
@@ -91,6 +97,8 @@ public final class CamEngine {
         public String size = "m";                 // s, m, l
         public String label = "";
         public String controller = "";            // address typed in; empty = found on the Wi-Fi
+        /** 2.18.0: the Wi-Fi network recordings are uploaded on, by name; empty: they aren't. */
+        public String uploadWifi = "";
         public boolean webAccess = false;         // browsers on the Wi-Fi may pair with this page (they still need allowing here)
 
         public Map<String, Object> toMap(boolean forPage) {
@@ -102,6 +110,7 @@ public final class CamEngine {
             m.put("does", does); m.put("slot", slot); m.put("segment_min", segmentMin); m.put("keep_free_mb", keepFreeMb);
             m.put("overlay", overlay); m.put("items", new ArrayList<>(items)); m.put("pos", pos); m.put("size", size);
             m.put("label", label); m.put("controller", controller); m.put("web_access", webAccess);
+            m.put("upload_wifi", uploadWifi);
             return m;
         }
 
@@ -161,6 +170,7 @@ public final class CamEngine {
                     case "label": label = text(v, 40); break;
                     case "controller": controller = String.valueOf(v).trim().replaceFirst("^https?://", "").replaceFirst("/.*$", ""); break;
                     case "web_access": webAccess = bool(v); break;
+                    case "upload_wifi": uploadWifi = text(v, 64); break;
                     default: break;
                 }
             }
@@ -200,7 +210,9 @@ public final class CamEngine {
     private int failures;
     private long kbpsNow;
     private double fpsNow;
-    private File recFile;
+    private volatile File recFile;
+    private final CamUploader uploader;
+    private final RecSwitch recSwitch;             // for this phone's own choice (does); the controller has its own
     private double recStart;
     private int capBps = -1;
     private volatile Map<String, Object> feed;
@@ -220,6 +232,12 @@ public final class CamEngine {
         this.pf = pf;
         this.settingsFile = new File(pf.filesDir(), "camera.json");
         this.s = load();
+        this.recSwitch = new RecSwitch(new File(pf.filesDir(), "rec-on.json"));
+        if (RecSwitch.records(s.does) && recSwitch.stale()) {
+            change(Json.obj("does", RecSwitch.without(s.does)));
+            event("recording is off: switch it on when you want it");
+        }
+        this.uploader = new CamUploader(pf, () -> s, () -> recFile, this::event);
         this.keyFile = new File(pf.filesDir(), "controller-key.json");
         this.browsers = new Pairing(new File(pf.filesDir(), "pairing.json"));
         try {
@@ -249,6 +267,7 @@ public final class CamEngine {
         ctlKey = key;
         ctlKeyFor = controller;
         ctlPin = pin;
+        if (key == null) uploader.unpaired();
         try {
             if (key == null) keyFile.delete();
             else Files.writeAtomic(keyFile, Json.write(Json.obj("key", key, "controller", controller, "pin", pin)));
@@ -307,6 +326,8 @@ public final class CamEngine {
 
     public Settings settings() { return s; }
 
+    public CamUploader uploads() { return uploader; }
+
     // ------------------------------------------------------------------ running
     public void start() throws IOException {
         running = true;
@@ -332,10 +353,12 @@ public final class CamEngine {
         linker = new Thread(this::linkLoop, "camera-link");
         linker.setDaemon(true);
         linker.start();
+        uploader.start();
     }
 
     public void stop() {
         running = false;
+        uploader.stop();
         if (http != null) http.shutdown();
         synchronized (this) {
             if (streaming) pf.stopStream();
@@ -417,6 +440,7 @@ public final class CamEngine {
                 return;
             }
         }
+        if (RecSwitch.records(s.does)) recSwitch.alive();
         // stream: to the address set on this phone, or else the one the controller gives (2.9.0: RallyDash's address for
         // this car, or one set on the controller)
         String does = doing();
@@ -481,16 +505,23 @@ public final class CamEngine {
         recFile = f;
         recording = true;
         recStart = now;
+        uploader.started(f, s.slot);
     }
 
-    /** Deletes the oldest recordings until keep_free_mb is free (keeping the newest few whatever). */
+    /**
+     * Deletes recordings until keep_free_mb is free, keeping the newest two whatever: first those already uploaded
+     * (2.18.0), the oldest first, and only then the oldest of the rest.
+     */
     public void keepFree(File dir) {
         File[] fs = dir.listFiles((d, n) -> n.endsWith(".mp4"));
         if (fs == null) return;
         Arrays.sort(fs, (a, b) -> a.getName().compareTo(b.getName()));
         long need = s.keepFreeMb * 1024L * 1024L;
-        for (int i = 0; i < fs.length - 2 && dir.getUsableSpace() < need; i++) {
-            if (fs[i].delete()) event("deleted " + fs[i].getName() + " to keep space free");
+        for (boolean sent : new boolean[]{true, false}) {
+            for (int i = 0; i < fs.length - 2 && dir.getUsableSpace() < need; i++) {
+                if (uploader.sent(fs[i].getName()) == sent && fs[i].delete())
+                    event("deleted " + fs[i].getName() + " to keep space free" + (sent ? " (it's uploaded)" : ", not uploaded"));
+            }
         }
     }
 
@@ -541,7 +572,7 @@ public final class CamEngine {
         event("recording stopped: " + why);
     }
 
-    private void event(String m) {
+    private synchronized void event(String m) {
         Log.i("camera: " + m);
         String t = new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date());
         events.add(t + "  " + m);
@@ -741,6 +772,7 @@ public final class CamEngine {
         feed = f;
         feedT = now;
         feedFrom = from;
+        uploader.heard(f);
     }
 
     /** What the controller is told (and shows on its status page, and sends to AWS). */
@@ -853,7 +885,7 @@ public final class CamEngine {
                         "files", fs == null ? 0 : fs.length, "mb", bytes / (1024 * 1024),
                         "free_mb", dir == null ? null : dir.getUsableSpace() / (1024 * 1024)),
                 "doing", doing(), "controller", ctl, "device", pf.device(), "settings", s.toMap(true), "sources", pf.sources(),
-                "items", ITEMS, "overlay", s.overlay ? overlay(now) : null, "events", new ArrayList<>(events));
+                "items", ITEMS, "overlay", s.overlay ? overlay(now) : null, "events", new ArrayList<>(events), "upload", uploader.status());
     }
 
     /** start, stop (whatever the mode: stays stopped until start), record_on, record_off. */
@@ -872,6 +904,14 @@ public final class CamEngine {
             case "repair": return repair();
             case "record_on": return change(Json.obj("does", doing().equals("record") ? "record" : "both"));
             case "record_off": return change(Json.obj("does", "stream"));
+            case "upload_now": return uploader.now();
+            case "upload_here": {
+                String w = Json.str(pf.wifi(), "name", "");
+                if (w.isEmpty()) return pf.askWifiName();
+                change(Json.obj("upload_wifi", w));
+                return "Recordings are uploaded on " + w;
+            }
+            case "upload_off": change(Json.obj("upload_wifi", "")); return "Recordings stay on this phone";
             default: throw new IllegalArgumentException("unknown command " + cmd);
         }
     }
@@ -879,6 +919,7 @@ public final class CamEngine {
     public synchronized String change(Map<String, Object> m) {
         Settings n = s.copy();
         n.apply(m);
+        if (RecSwitch.records(n.does) && !RecSwitch.records(s.does)) recSwitch.pressed();
         try {
             Files.writeAtomic(settingsFile, Json.write(n.toMap(false)));
         } catch (IOException e) {
@@ -1022,7 +1063,7 @@ public final class CamEngine {
         if (fs == null) return out;
         Arrays.sort(fs, (a, b) -> b.getName().compareTo(a.getName()));
         for (File f : fs) out.add(Json.obj("name", f.getName(), "mb", Math.round(f.length() / 104857.6) / 10.0,
-                "recording", f.equals(recFile)));
+                "recording", f.equals(recFile), "upload", uploader.about(f.getName())));
         return out;
     }
 

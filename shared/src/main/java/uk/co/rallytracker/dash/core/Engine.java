@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.17.1";
+    public static final String VERSION = "2.18.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -128,6 +128,7 @@ public final class Engine {
             }
             return m;
         });
+        this.recSwitch = new RecSwitch(new File(pf.filesDir(), "rec-on.json"));
         this.layouts = new Layouts(new File(pf.filesDir(), "layouts.json"));
         this.remote = new Remote(new File(pf.filesDir(), "remote.json"));
         this.pairing = new Pairing(new File(pf.filesDir(), "pairing.json"));
@@ -329,6 +330,9 @@ public final class Engine {
         Map<String, Object> b = backup.get(cfg, name);
         Map<String, Object> s = Backup.settingsOf(b);
         s.put("setup_done", true);
+        // a backup made while recording mustn't start this car recording (2.18.0)
+        for (String k : new String[]{"camera_does", "camera_does_2"})
+            if (s.get(k) != null) s.put(k, RecSwitch.without(String.valueOf(s.get(k))));
         List<String> skipped = new ArrayList<>();
         try {
             changeSettings(new java.util.LinkedHashMap<>(s));
@@ -747,6 +751,7 @@ public final class Engine {
     private final Map<String, Object>[] camStatus = newCamArray();
     private final double[] camT = {-1, -1};
     private final String[] camAddr = new String[2];
+    private final RecSwitch recSwitch;
     /** A camera not heard from for this long is "lost". */
     static final double CAM_LOST_S = 10;
 
@@ -756,15 +761,19 @@ public final class Engine {
     // ------------------------------------------------------------------ live video (2.9.0; 2.10.0: two cameras)
     /** RallyDash's addresses for this car's live video, from its car file (only with the Camera service). */
     private volatile String autoVideo = "", autoVideo2 = "";
+    /** 2.18.0: {url, key}: where this car's cameras send their recordings, and the car's key for it; null: nowhere. */
+    private volatile Map<String, Object> videoUpload;
 
     @SuppressWarnings("unchecked")
-    void carVideo(Map<String, Object> doc) {
+    public void carVideo(Map<String, Object> doc) {
         Object v = doc == null ? null : doc.get("video");
         String u = v instanceof Map ? Json.str((Map<String, Object>) v, "url", "") : "";
         String u2 = v instanceof Map ? Json.str((Map<String, Object>) v, "url2", "") : "";
         if (!u.equals(autoVideo)) Log.i(u.isEmpty() ? "live video: no address from RallyDash (no Camera service)" : "live video: this car's address from RallyDash");
         autoVideo = u;
         autoVideo2 = u2;
+        Object up = v instanceof Map ? ((Map<String, Object>) v).get("upload") : null;
+        videoUpload = up instanceof Map ? (Map<String, Object>) up : null;
     }
 
     /** Where camera 1 or 2 sends its live video: the address set here, or else RallyDash's for this car. */
@@ -810,7 +819,7 @@ public final class Engine {
     }
 
     /** A camera button pressed on the Dash or Trip screen: {stream: bool} or {rec: bool}; both cameras follow. */
-    Map<String, Object> camButton(Map<String, Object> body) throws IOException {
+    public Map<String, Object> camButton(Map<String, Object> body) throws IOException {
         Map<String, Object> cc = camControls();
         if (cc == null) return Json.obj("ok", false, "message", "This car hasn't got the Camera service");
         boolean stream = body.containsKey("stream") ? Boolean.TRUE.equals(body.get("stream")) : Boolean.TRUE.equals(cc.get("stream"));
@@ -819,6 +828,22 @@ public final class Engine {
         changeSettings(Json.obj("camera_does", d, "camera_does_2", d));
         Log.i("camera buttons: " + d);
         return Json.obj("ok", true, "camctl", camControls());
+    }
+
+    /**
+     * 2.18.0: a camera is here. Recording that was switched on carries on after a short break; but if no camera has been
+     * heard from for half an hour, it's another outing, and it stays off until someone presses REC.
+     */
+    private void recCheck() {
+        Config c = cfg;
+        if (!RecSwitch.records(c.cameraDoes) && !RecSwitch.records(c.cameraDoes2)) return;
+        if (!recSwitch.stale()) { recSwitch.alive(); return; }
+        try {
+            changeSettings(Json.obj("camera_does", RecSwitch.without(c.cameraDoes), "camera_does_2", RecSwitch.without(c.cameraDoes2)));
+            Log.i("camera: recording was left on: off until someone switches it on");
+        } catch (IOException e) {
+            Log.w("camera: recording not switched off: " + e.getMessage());
+        }
     }
 
     static int camSlot(Map<String, Object> status) {
@@ -831,12 +856,13 @@ public final class Engine {
      * (so it can turn its bitrate down and leave the mobile signal to them), and where its video goes.
      */
     @SuppressWarnings("unchecked")
-    Map<String, Object> cameraFeed(Map<String, Object> status, String addr) {
+    public Map<String, Object> cameraFeed(Map<String, Object> status, String addr) {
         int slot = camSlot(status);
         if (status != null) {
             camStatus[slot - 1] = status;
             camT[slot - 1] = Mono.now();
             camAddr[slot - 1] = addr;
+            recCheck();
         }
         Config c = cfg;
         Map<String, Object> ecu;
@@ -862,7 +888,10 @@ public final class Engine {
                 // this camera's live video address (2.9.0): set on this controller, or RallyDash's for this car
                 "video_url", videoUrl(slot),
                 // and what it does with it (2.9.2): stream, record to the phone, or both
-                "camera_does", cameraDoes(slot), "slot", slot);
+                "camera_does", cameraDoes(slot), "slot", slot,
+                // 2.18.0: whose recordings they are, where they go, and the Wi-Fi they must not go on
+                "car", c.thingName, "upload", videoUpload, "car_wifi", c.wifiSsid,
+                "hotspot", Boolean.TRUE.equals(network().get("hotspot")));
     }
 
     /** The dashboard's camera light: null (no camera phone), true (all of them streaming), false (one not, or lost). */
@@ -1369,6 +1398,9 @@ public final class Engine {
             else if (!AdminPin.valid(np)) throw new IllegalArgumentException("The admin PIN must be 6 to 12 digits");
         }
         c.apply(m, true);
+        // before the setting itself, so a camera asking at this moment doesn't find it on but old
+        if (RecSwitch.records(c.cameraDoes) && !RecSwitch.records(old.cameraDoes)
+                || RecSwitch.records(c.cameraDoes2) && !RecSwitch.records(old.cameraDoes2)) recSwitch.pressed();
         c.save(cfgFile);
         cfg = c;
         if (backup != null) backup.changed();

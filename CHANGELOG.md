@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.18.0
+
+**Camera recordings upload to your RallyDash account** (with RallyDash Cloud 1.45.0).
+
+- **RallyDash Camera › Upload recordings:** join a Wi-Fi with its own broadband, such as at home, and press **Upload on
+  this Wi-Fi**. Finished recordings then go to the account site (My cars › Recordings) whenever the camera phone is on
+  that Wi-Fi, and either charging or over 50%. **Upload now** doesn't wait for the battery.
+- **Never on the car's Wi-Fi.** Every car's Wi-Fi is mobile data, and Android can't be relied on to know. So nothing is
+  uploaded until you choose a network, only that one is used, the car's own is refused, and the upload is tied to the
+  Wi-Fi so Android can't move it to mobile data. Android asks for **Location** when you choose: it won't name a Wi-Fi
+  without it. RallyDash Camera doesn't read where the phone is.
+- **Recording starts only when someone switches it on:** the REC button on the Dash or Trip, the controller's Settings ›
+  Live video, or the camera's own page. It used to come back on by itself if it was left on. Now it carries on after
+  a break of up to 30 minutes (a power cut), and after longer it's off until switched on. A backup doesn't switch it on.
+- **To the right car.** Each recording belongs to the car it was filmed in, even if the phone has moved to another car
+  since. If that can't be known for certain, it isn't uploaded.
+- When space runs low, uploaded recordings are deleted first, then the oldest of the rest.
+- A recording cut off by a power cut is marked damaged, and stays on the phone. So do recordings from before this
+  version.
+- The camera phone holds no AWS keys: the controller passes it the car's upload key, and the account service gives it
+  a link for one file at a time.
+
+To deploy: RallyDash Cloud 1.45.0 first, then publish the apps. The controller and the camera both need this version.
+
 ## 2.17.1
 
 - **The tests run without the Raspberry Pi programs.** Nothing changes in the apps. `devtest/run_tests.sh` compares

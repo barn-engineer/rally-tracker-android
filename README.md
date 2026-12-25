@@ -11,7 +11,7 @@ rallydash-cloud* below.
 | **RallyDash Controller** | a phone bolted to the shell, out of sight | all the work: ECU, GPS, motion, logging, AWS, and serves the screens |
 | **RallyDash Dash** | the driver's tablet | the controller's dashboard, full screen |
 | **RallyDash Trip** | the co-driver's tablet | the controller's trip meter, full screen, with the remote buttons |
-| **RallyDash Camera** | a phone with a USB webcam | streams and records the car's view with its data drawn on |
+| **RallyDash Camera** | a phone with a USB webcam | streams and records the car's view with its data drawn on; uploads recordings to your RallyDash account on a Wi-Fi you choose (its page › Upload recordings) |
 
 Everything that connects to the controller is **paired** with it first (like Bluetooth): the tablets, the camera,
 and a laptop's browser. See *The admin PIN, and setting up* below.

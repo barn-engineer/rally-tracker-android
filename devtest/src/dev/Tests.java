@@ -106,6 +106,8 @@ public final class Tests {
         cameraDoes();
         twoCameras();
         cameraUpdate();
+        recSwitch();
+        camUpload();
         tripTools();
         pacenotes();
         if (a.length >= 3) aws(new File(a[1]), Integer.parseInt(a[2]));
@@ -437,6 +439,8 @@ public final class Tests {
         Map<String, Object> overlay;
         int overlays;
         FakeCam(File dir) { this.dir = dir; }
+        Map<String, Object> wifi = Json.obj("on", false), device = Json.obj("battery", 80);
+        public Map<String, Object> wifi() { return wifi; }
         public boolean open(CamEngine.Settings s) { calls.add("open " + s.source + " " + s.width + "x" + s.height); return openOk; }
         public void close() { calls.add("close"); }
         public void startStream(String url) { calls.add("stream " + url); }
@@ -447,7 +451,7 @@ public final class Tests {
         public void setOverlay(Map<String, Object> o) { overlay = o; overlays++; }
         public byte[] snapshot() { return null; }
         public List<Map<String, Object>> sources() { return new ArrayList<>(); }
-        public Map<String, Object> device() { return Json.obj("battery", 80); }
+        public Map<String, Object> device() { return device; }
         public File filesDir() { return dir; }
         public File recordDir() { return new File(dir, "rec"); }
         String base;
@@ -1966,6 +1970,263 @@ public final class Tests {
         c.apply(Json.obj("video_url_2", "srt://h:8890?streamid=publish:x:u:secret", "camera_does_2", "record"), true);
         check(c.videoUrl2.startsWith("srt://") && c.cameraDoes2.equals("record") && c.videoUrl.isEmpty() && c.cameraDoes.equals("stream")
                 && !String.valueOf(c.toMap(false).get("video_url_2")).contains("secret"), "two cameras: camera 2's own settings on the controller");
+    }
+
+    /** A controller, running, with its settings (and all it keeps) in dir. */
+    static Engine controller(File dir) throws IOException {
+        File f = new File(dir, "settings.json");
+        if (!f.exists()) java.nio.file.Files.write(f.toPath(), "{\"dash_port\": 48080, \"trip_port\": 48090, \"link\": \"off\"}".getBytes(StandardCharsets.UTF_8));
+        Engine e = new Engine(new DesktopPlatform(dir, dir));
+        e.start();
+        return e;
+    }
+
+    /** 2.18.0: recording left on doesn't start by itself at the next outing, but carries on after a short break. */
+    static void recSwitch() throws Exception {
+        long min = 60000, now = System.currentTimeMillis();
+        for (boolean longAgo : new boolean[]{false, true}) {
+            // the controller's switch (the REC button on the Dash and Trip)
+            File dir = java.nio.file.Files.createTempDirectory("rec").toFile();
+            Engine e = controller(dir);
+            check("stream".equals(e.cameraFeed(Json.obj("slot", 1), "x").get("camera_does")), "rec: off to begin with");
+            e.changeSettings(Json.obj("camera_does", "both", "camera_does_2", "record"));
+            check("both".equals(e.cameraFeed(Json.obj("slot", 1), "x").get("camera_does")), "rec: switched on");
+            e.stop();
+            java.nio.file.Files.write(new File(dir, "rec-on.json").toPath(), ("{\"ms\":" + (now - (longAgo ? 31 : 20) * min) + "}").getBytes());
+            Engine e2 = controller(dir);
+            String one = String.valueOf(e2.cameraFeed(Json.obj("slot", 1), "x").get("camera_does")), two = String.valueOf(e2.cameraFeed(Json.obj("slot", 2), "x").get("camera_does"));
+            check(longAgo ? one.equals("stream") && two.equals("off") : one.equals("both") && two.equals("record"),
+                    "rec: the controller back after " + (longAgo ? 31 : 20) + " min: " + one + ", " + two);
+            // pressed before the camera phone is there: it waits for it, however long
+            e2.changeSettings(Json.obj("camera_does", "stream", "camera_does_2", "stream"));
+            e2.changeSettings(Json.obj("camera_does", "both"));
+            check("both".equals(e2.cameraFeed(Json.obj("slot", 1), "x").get("camera_does")), "rec: on again when pressed");
+            e2.stop();
+            // the camera phone's own choice
+            File d2 = java.nio.file.Files.createTempDirectory("reccam").toFile();
+            new CamEngine(new FakeCam(d2)).change(Json.obj("does", "both"));
+            java.nio.file.Files.write(new File(d2, "rec-on.json").toPath(), ("{\"ms\":" + (now - (longAgo ? 31 : 20) * min) + "}").getBytes());
+            check(new CamEngine(new FakeCam(d2)).settings().does.equals(longAgo ? "stream" : "both"), "rec: the camera's own choice, the same");
+        }
+        // from before 2.18.0 (no note of when): off
+        File d3 = java.nio.file.Files.createTempDirectory("recold").toFile();
+        java.nio.file.Files.write(new File(d3, "camera.json").toPath(), "{\"does\":\"record\"}".getBytes());
+        check(new CamEngine(new FakeCam(d3)).settings().does.equals("off"), "rec: left on from an older version: off");
+    }
+
+    /** An MP4 as far as its boxes go. */
+    static byte[] mp4(boolean finished, int fill) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        byte[] body = new byte[300000];
+        Arrays.fill(body, (byte) fill);
+        for (Object[] b : new Object[][]{{"ftyp", new byte[16]}, {"mdat", body}, {"moov", new byte[40]}}) {
+            if (b[0].equals("moov") && !finished) break;
+            int n = ((byte[]) b[1]).length + 8;
+            o.write(n >> 24); o.write(n >> 16); o.write(n >> 8); o.write(n);
+            o.write(((String) b[0]).getBytes(StandardCharsets.ISO_8859_1), 0, 4);
+            o.write((byte[]) b[1], 0, n - 8);
+        }
+        return o.toByteArray();
+    }
+
+    /** 2.18.0: recordings sent to S3: on the chosen Wi-Fi only, to the right car's account, whole files only. */
+    @SuppressWarnings("unchecked")
+    static void camUpload() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("camup").toFile();
+        final Map<String, byte[]> s3 = new LinkedHashMap<>();
+        final List<Map<String, Object>> asked = new ArrayList<>();
+        final int[] askCode = {200}, putCode = {200};
+        com.sun.net.httpserver.HttpServer hs = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        String base = "http://127.0.0.1:" + hs.getAddress().getPort();
+        hs.createContext("/api/video/upload", x -> {
+            Map<String, Object> b = Json.parseObject(new String(uk.co.rallytracker.dash.core.Files.readAll(x.getRequestBody()), StandardCharsets.UTF_8));
+            asked.add(b);
+            String at = "/video/" + b.get("car") + "/cam" + ((Number) b.get("camera")).intValue() + "-" + ((Number) b.get("start_ms")).longValue();
+            Map<String, Object> r = askCode[0] != 200 ? Json.obj("message", "no thanks") : s3.containsKey(at) ? Json.obj("have", true)
+                    : Json.obj("url", base + at, "headers", Json.obj("Content-Type", "video/mp4", "Content-MD5", b.get("md5")));
+            byte[] o = Json.write(r).getBytes(StandardCharsets.UTF_8);
+            x.sendResponseHeaders(askCode[0], o.length);
+            x.getResponseBody().write(o);
+            x.close();
+        });
+        hs.createContext("/video/", x -> {
+            byte[] b = uk.co.rallytracker.dash.core.Files.readAll(x.getRequestBody());
+            boolean right;
+            try {
+                right = Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("MD5").digest(b)).equals(x.getRequestHeaders().getFirst("Content-MD5"))
+                        && x.getRequestMethod().equals("PUT") && "video/mp4".equals(x.getRequestHeaders().getFirst("Content-Type"));
+            } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
+            int code = right ? putCode[0] : 400;
+            if (code == 200) s3.put(x.getRequestURI().getPath(), b);
+            x.sendResponseHeaders(code, -1);
+            x.close();
+        });
+        hs.start();
+        try {
+            FakeCam fc = new FakeCam(dir);
+            File rd = fc.recordDir();
+            rd.mkdirs();
+            final long[] t = {1797400000000L};
+            final File[] cur = {null};
+            CamEngine.Settings set = new CamEngine.Settings();
+            java.util.function.Supplier<CamUploader> make = () -> {
+                CamUploader u = new CamUploader(fc, () -> set, () -> cur[0], m -> {});
+                u.clock = () -> t[0];
+                return u;
+            };
+            Map<String, Object> carA = Json.obj("car", "veh-a", "upload", Json.obj("url", base + "/api/video/upload", "key", "ka"), "car_wifi", "Car 51"),
+                    carB = Json.obj("car", "veh-b", "upload", Json.obj("url", base + "/api/video/upload", "key", "kb"));
+            // a recording made, start to finish: name, contents, whether the controller was there
+            class Rec {
+                void make(CamUploader u, String name, boolean finished, Map<String, Object> heard) throws IOException {
+                    if (heard != null) u.heard(heard);
+                    else t[0] += 20000;              // out of reach for a while
+                    File f = new File(rd, name);
+                    cur[0] = f;
+                    u.started(f, 1);
+                    java.nio.file.Files.write(f.toPath(), mp4(finished, name.hashCode()));
+                    cur[0] = null;
+                    t[0] += 60000;
+                    f.setLastModified(t[0] - 20000);
+                }
+            }
+            Rec rec = new Rec();
+            CamUploader u = make.get();
+            rec.make(u, "cam-1.mp4", true, carA);
+            fc.wifi = Json.obj("on", true, "name", "Home", "metered", false);
+            fc.device = Json.obj("battery", 40, "charging", true);
+            check(!u.round() && asked.isEmpty() && "off".equals(u.status().get("state")), "upload: nothing goes until a Wi-Fi is chosen: " + u.status());
+            set.uploadWifi = "Home";
+            Object[][] no = {{Json.obj("on", false), "Waiting for the Wi-Fi Home"}, {Json.obj("on", true, "name", "Service park", "metered", false), "this is Service park"},
+                    {Json.obj("on", true, "name", null, "metered", false), "isn't saying"}, {Json.obj("on", true, "name", "home", "metered", false), "this is home"},
+                    {Json.obj("on", true, "name", "Home", "metered", true), "metered"}, {Json.obj(), "Waiting for the Wi-Fi Home"}};
+            for (Object[] w : no) {
+                fc.wifi = (Map<String, Object>) w[0];
+                check(!u.round() && asked.isEmpty() && String.valueOf(u.status().get("message")).contains((String) w[1]), "upload: not on " + w[0] + ": " + u.status());
+                check(u.now().contains((String) w[1]) && !u.round() && asked.isEmpty(), "upload: nor with Upload now");
+            }
+            set.uploadWifi = "Car 51";
+            fc.wifi = Json.obj("on", true, "name", "Car 51", "metered", false);
+            check(!u.round() && asked.isEmpty() && String.valueOf(u.status().get("message")).contains("car's Wi-Fi"), "upload: never on the car's Wi-Fi, even chosen: " + u.status());
+            set.uploadWifi = "Home";
+            fc.wifi = Json.obj("on", true, "name", "Home", "metered", false);
+            carA.put("hotspot", true);
+            u.heard(carA);
+            check(!u.round() && asked.isEmpty(), "upload: nor on the controller's own hotspot, whatever it's called");
+            carA.put("hotspot", false);
+            u.heard(carA);
+            fc.device = Json.obj("battery", 50, "charging", false);
+            check(!u.round() && asked.isEmpty() && String.valueOf(u.status().get("message")).contains("charged"), "upload: waits on a low battery");
+            // S3 out of reach: tried again later, and Upload now doesn't wait, nor mind the battery
+            fc.device = Json.obj("battery", 51, "charging", false);
+            putCode[0] = 503;
+            check(!u.round() && asked.size() == 1 && "retrying".equals(u.status().get("state")) && !u.sent("cam-1.mp4"), "upload: S3 in trouble: " + u.status());
+            putCode[0] = 200;
+            check(!u.round() && asked.size() == 1, "upload: waits before trying again");
+            fc.device = Json.obj("battery", 20, "charging", false);
+            check("Uploading".equals(u.now()) && u.round() && u.sent("cam-1.mp4") && s3.size() == 1, "upload: Upload now: " + u.status());
+            byte[] got = s3.values().iterator().next();
+            check(Arrays.equals(got, mp4(true, "cam-1.mp4".hashCode())) && s3.keySet().iterator().next().equals("/video/veh-a/cam1-1797400000000")
+                    && "ka".equals(asked.get(1).get("key")), "upload: the whole file, to its car, by its start time: " + s3.keySet());
+            check(new File(rd, "cam-1.mp4").isFile() && "uploaded".equals(u.about("cam-1.mp4")), "upload: and it stays on the phone");
+            fc.device = Json.obj("battery", 90, "charging", false);
+            check(!u.round() && asked.size() == 2, "upload: not sent twice");
+            // a restart: what has gone is remembered; an answer lost on the way back isn't sent again
+            rec.make(u, "cam-2.mp4", true, carA);
+            s3.put("/video/veh-a/cam1-" + (t[0] - 60000), new byte[0]);
+            u = make.get();
+            check(u.sent("cam-1.mp4") && u.round() && u.sent("cam-2.mp4") && s3.get("/video/veh-a/cam1-" + (t[0] - 60000)).length == 0
+                    && !u.round() && asked.size() == 3, "upload: carries on after a restart");
+            // cut off by the power; still being recorded; only just finished
+            rec.make(u, "cam-3.mp4", false, carA);
+            check(u.round() && u.about("cam-3.mp4").startsWith("damaged") && asked.size() == 3 && new File(rd, "cam-3.mp4").isFile(), "upload: a damaged file isn't sent, or lost");
+            rec.make(u, "cam-4.mp4", true, carA);
+            cur[0] = new File(rd, "cam-4.mp4");
+            check(!u.round() && asked.size() == 3, "upload: not while it's being recorded");
+            cur[0] = null;
+            new File(rd, "cam-4.mp4").setLastModified(t[0] - 1000);
+            check(!u.round() && asked.size() == 3, "upload: nor in the moment it's finished");
+            // refused: left for a day, and the next one goes
+            new File(rd, "cam-4.mp4").setLastModified(t[0] - 20000);
+            rec.make(u, "cam-5.mp4", true, carA);
+            askCode[0] = 400;
+            check(u.round() && u.about("cam-4.mp4").contains("no thanks"), "upload: one refused: " + u.about("cam-4.mp4"));
+            askCode[0] = 200;
+            check(u.round() && u.sent("cam-5.mp4") && !u.sent("cam-4.mp4") && !u.round(), "upload: the others still go");
+            t[0] += 25 * 3600000L;
+            check(u.round() && u.sent("cam-4.mp4"), "upload: and it's tried again the next day");
+            // no Camera service: waits, nothing marked as sent or refused
+            rec.make(u, "cam-6.mp4", true, carA);
+            askCode[0] = 402;
+            check(!u.round() && "waiting to upload".equals(u.about("cam-6.mp4")) && String.valueOf(u.status().get("message")).contains("no thanks"), "upload: no service: waits: " + u.status());
+            askCode[0] = 200;
+            u.now();
+            check(u.round() && u.sent("cam-6.mp4"), "upload: then goes");
+            // whose recording: the controller out of reach, then back: the same car's
+            rec.make(u, "cam-7.mp4", true, null);
+            check(!u.round() && !u.sent("cam-7.mp4"), "upload: not until it's known whose it is");
+            u.heard(carA);
+            check(u.round() && u.sent("cam-7.mp4"), "upload: the same car either side: it's that car's");
+            // the phone moved to another car, with recordings made in between: never sent to either
+            rec.make(u, "cam-8.mp4", true, null);
+            u.heard(carB);
+            check(!u.round() && u.about("cam-8.mp4").contains("isn't known"), "upload: another car after it: never sent: " + u.about("cam-8.mp4"));
+            rec.make(u, "cam-9.mp4", true, null);
+            u.unpaired();
+            u.heard(carB);
+            check(!u.round() && u.about("cam-9.mp4").contains("isn't known"), "upload: nor one from before pairing again");
+            // recorded in one car, sent while in another: to the car it was filmed in, with that car's key
+            rec.make(u, "cam-10.mp4", true, carA);
+            u.heard(carB);
+            check(u.round() && "veh-a".equals(asked.get(asked.size() - 1).get("car")) && "ka".equals(asked.get(asked.size() - 1).get("key")), "upload: to the car it was filmed in");
+            java.nio.file.Files.write(new File(rd, "cam-old.mp4").toPath(), mp4(true, 1));
+            check(!u.round() && u.about("cam-old.mp4").contains("before uploads"), "upload: recordings from before stay");
+            // never in the clear
+            u.heard(Json.obj("car", "veh-c", "upload", Json.obj("url", "http://example.com/x", "key", "k")));
+            rec.make(u, "cam-11.mp4", true, Json.obj("car", "veh-c"));
+            check(!u.round() && String.valueOf(u.status().get("message")).contains("https"), "upload: only over https: " + u.status());
+
+            // in the engine: started and named with the car; uploaded files are the first deleted for space
+            File d2 = java.nio.file.Files.createTempDirectory("camup2").toFile();
+            FakeCam f2 = new FakeCam(d2);
+            f2.wifi = Json.obj("on", true, "name", "Home", "metered", false);
+            CamEngine ce = new CamEngine(f2);
+            check(ce.command("upload_here").contains("Home") && ce.settings().uploadWifi.equals("Home") && new CamEngine(f2).settings().uploadWifi.equals("Home"), "upload: the Wi-Fi chosen on the page, and kept");
+            Map<String, Object> feed = new LinkedHashMap<>(carA);
+            feed.put("camera_does", "record");
+            ce.setFeed(feed, 100, "x");
+            ce.tick(100);
+            File first = f2.recordDir().listFiles()[0];
+            ce.command("stop");
+            ce.tick(101);
+            java.nio.file.Files.write(first.toPath(), mp4(true, 9));
+            first.setLastModified(System.currentTimeMillis() - 20000);
+            check(ce.uploads().round() && ce.uploads().sent(first.getName()), "upload: the engine's own recording: " + ce.uploads().status());
+            for (String n : new String[]{"cam-20200101-000000.mp4", "cam-20990101-000000.mp4", "cam-20990102-000000.mp4"}) new File(f2.recordDir(), n).createNewFile();
+            // one deletion at a time isn't possible with a real disk's free space: the order is in what it says
+            ce.change(Json.obj("keep_free_mb", 100000));
+            ce.keepFree(f2.recordDir());
+            List<Object> ev = (List<Object>) ce.status().get("events");
+            List<String> del = new ArrayList<>();
+            for (Object o : ev) if (String.valueOf(o).contains("deleted")) del.add(String.valueOf(o));
+            check(del.isEmpty() || del.size() == 2 && del.get(0).contains(first.getName()) && del.get(1).contains("cam-20200101"), "upload: uploaded first, then the oldest: " + del);
+            ce.command("upload_off");
+            check(ce.settings().uploadWifi.isEmpty(), "upload: switched off");
+            f2.wifi = Json.obj("on", true);
+            check(ce.command("upload_here").contains("camera phone") && ce.settings().uploadWifi.isEmpty(), "upload: no name from Android: asks, chooses nothing");
+            // the controller passes on what's in its car file
+            File d4 = java.nio.file.Files.createTempDirectory("camup4").toFile();
+            Engine e = controller(d4);
+            e.changeSettings(Json.obj("thing_name", "veh-a", "wifi_ssid", "Car 51"));
+            Map<String, Object> r = e.cameraFeed(Json.obj("slot", 1), "x");
+            check("veh-a".equals(r.get("car")) && r.get("upload") == null && "Car 51".equals(r.get("car_wifi")), "upload: no service, no key");
+            e.carVideo(Json.obj("video", Json.obj("url", "rtsp://a:b@c/d", "upload", Json.obj("url", "https://h/x", "key", "k1"))));
+            r = e.cameraFeed(Json.obj("slot", 1), "x");
+            check("k1".equals(((Map<String, Object>) r.get("upload")).get("key")), "upload: the car's key, passed to its camera");
+            e.stop();
+        } finally {
+            hs.stop(0);
+        }
     }
 
     /** 2.12.0: the camera phone asks the controller for a newer RallyDash Camera, and fetches it from there. */

@@ -30,7 +30,7 @@ import uk.co.rallytracker.dash.net.ApkInstall;
  * screen off and starts again when the phone starts.
  */
 public final class CameraActivity extends Activity {
-    static final int ASK = 44;
+    static final int ASK = 44, ASK_LOCATION = 45;
     static final String URL = "http://127.0.0.1:" + CamEngine.PORT + "/";
     /** 2.12.0: opened from the update notification: fetch the update from the controller and install it. */
     static final String ACTION_INSTALL = "uk.co.rallytracker.dash.CAMERA_INSTALL_UPDATE";
@@ -91,6 +91,18 @@ public final class CameraActivity extends Activity {
         return true;
     }
 
+    /**
+     * 2.18.0: Android names the Wi-Fi only to apps allowed Location: asked for when someone chooses the Wi-Fi to upload on,
+     * not before. False when this screen isn't showing (Android asks only from a screen).
+     */
+    static boolean askLocation() {
+        CameraActivity a = shown;
+        if (a == null) return false;
+        a.handler.post(() -> a.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION));
+        return true;
+    }
+
     /** Fetches the newer RallyDash Camera from the controller, then Android's installer (which asks to confirm). */
     private void installUpdate() {
         CamEngine e = CameraService.engine();
@@ -133,6 +145,8 @@ public final class CameraActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         if (code == ASK) start();       // whatever was allowed: a USB webcam needs neither
+        // the service takes the new permission up, so it can still read the name with the screen off
+        else if (code == ASK_LOCATION) CameraService.start(this);
     }
 
     private void start() {

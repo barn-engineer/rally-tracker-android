@@ -158,10 +158,26 @@ input.dirty, select.dirty { border-color: var(--ink); }
           <option value="both">Stream live and record to this phone</option></select>
           <small id="doing"></small></label>
         <label>New file every (minutes) <input data-k="segment_min" type="number" min="1" max="60"></label>
-        <label>Keep free (MB) <input data-k="keep_free_mb" type="number" min="200" max="100000" step="100"><small>The oldest files are deleted to keep this much space</small></label>
+        <label>Keep free (MB) <input data-k="keep_free_mb" type="number" min="200" max="100000" step="100"><small>Uploaded files are deleted first, then the oldest, to keep this much space</small></label>
       </div>
       <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div>
       <ul class="files" id="files"></ul>
+    </section>
+
+    <section class="card" id="upcard">
+      <h2>Upload recordings</h2>
+      <p class="msg" id="upstate"></p>
+      <p class="muted" id="upcount"></p>
+      <div class="row">
+        <button class="primary" id="uphere">Upload on this Wi-Fi</button>
+        <button id="upnow">Upload now</button>
+        <button id="upoff">Don't upload</button>
+        <span class="saved" id="upmsg"></span>
+      </div>
+      <p class="muted">Choose a Wi-Fi with its own broadband, such as at home: recordings go to your RallyDash account
+        (My cars › Recordings) only when this phone is on it, and either charging or over 50%. Never choose the car's Wi-Fi:
+        that's mobile data. Join the network first, then press Upload on this Wi-Fi. Android asks for Location, which it
+        needs before it will name a Wi-Fi.</p>
     </section>
 
     <section class="card" id="paircard">
@@ -241,6 +257,7 @@ function render() {
     d.battery_c != null ? d.battery_c + ' °C' : null, d.thermal && d.thermal !== 'normal' ? 'HOT: ' + d.thermal : null].filter(Boolean).join(' · '));
   setText($('log'), (s.events || []).slice().reverse().join('\n'));
   renderPair(s);
+  renderUpload(s.upload || {});
   if (!loaded) { fill(s.settings); loaded = true; }
 }
 
@@ -304,6 +321,23 @@ for (const card of document.querySelectorAll('[data-card]')) {
   };
 }
 
+/* ------------------------------------------------ uploading recordings (2.18.0) */
+function renderUpload(u) {
+  setText($('upstate'), u.wifi ? (u.state === 'uploading' ? 'Uploading ' + u.message : u.message || '…') : 'Off: recordings stay on this phone');
+  setText($('upcount'), [u.wifi ? 'On ' + u.wifi + ' only' : null, u.waiting + ' waiting', u.sent + ' uploaded and still here'].filter(Boolean).join(' · '));
+  setText($('uphere'), u.wifi_now ? 'Upload on ' + u.wifi_now : 'Upload on this Wi-Fi');
+  $('uphere').disabled = !u.on_wifi || (!!u.wifi && u.wifi_now === u.wifi);
+  $('upnow').disabled = $('upoff').disabled = !u.wifi;
+}
+for (const [id, c] of [['uphere', 'upload_here'], ['upnow', 'upload_now'], ['upoff', 'upload_off']]) {
+  $(id).onclick = async () => {
+    try {
+      const j = await (await fetch('api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: c }) })).json();
+      setText($('upmsg'), j.message || '');
+    } catch (_) { setText($('upmsg'), 'No answer from the camera'); }
+  };
+}
+
 async function cmd(c) {
   try {
     const r = await fetch('api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: c }) });
@@ -334,7 +368,7 @@ async function files() {
       a.textContent = f.name;
       a.download = f.name;
       const sz = document.createElement('span');
-      sz.textContent = f.recording ? 'recording…' : f.mb + ' MB';
+      sz.textContent = f.recording ? 'recording…' : f.mb + ' MB · ' + f.upload;
       li.append(a, sz);
       ul.appendChild(li);
     }

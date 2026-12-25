@@ -1,1 +1,1 @@
-package android.net; public final class NetworkCapabilities { public static final int TRANSPORT_CELLULAR=0, TRANSPORT_WIFI=1, TRANSPORT_ETHERNET=3; public boolean hasTransport(int t){return false;} }
+package android.net; public final class NetworkCapabilities { public static final int TRANSPORT_CELLULAR=0, TRANSPORT_WIFI=1, TRANSPORT_ETHERNET=3, NET_CAPABILITY_NOT_METERED=11; public boolean hasTransport(int t){return false;} public boolean hasCapability(int c){return false;} }
