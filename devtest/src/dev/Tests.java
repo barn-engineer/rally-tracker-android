@@ -107,6 +107,8 @@ public final class Tests {
         twoCameras();
         cameraUpdate();
         recSwitch();
+        whoIsHere();
+        adminOnly();
         camUpload();
         tripTools();
         pacenotes();
@@ -1979,6 +1981,123 @@ public final class Tests {
         Engine e = new Engine(new DesktopPlatform(dir, dir));
         e.start();
         return e;
+    }
+
+    /** 2.18.1: a tablet paired again takes its old place, and the list says who is connected now. */
+    @SuppressWarnings("unchecked")
+    static void whoIsHere() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("here").toFile(), f = new File(dir, "pairing.json");
+        String tag = Pairing.deviceTag("a1b2"), other = Pairing.deviceTag("c3d4");
+        check(tag.matches("[0-9a-f]{16}") && !tag.equals(other) && Pairing.deviceTag("") == null, "here: a tablet's tag");
+        Pairing p = new Pairing(f);
+        String k1 = p.addAuto("Dash tablet", "dash", "10.0.0.2", tag), k2 = p.add("Dash tablet", "dash", "10.0.0.3", other),
+                k3 = p.add("Trip tablet", "trip", "10.0.0.2", tag), k4 = p.add("Browser", "browser", "10.0.0.4"), k5 = p.add("Browser", "browser", "10.0.0.4");
+        p = new Pairing(f);
+        String k6 = p.add("Dash tablet", "dash", "10.0.0.9", tag);
+        check(p.check(k1, null) == null && p.check(k6, null) != null, "here: reinstalled: the new key instead of the old");
+        check(p.check(k2, null) != null && p.check(k3, null) != null && p.check(k4, null) != null && p.check(k5, null) != null && p.devices().size() == 5,
+                "here: another tablet, another app and browsers are left alone");
+        String id = (String) p.request("Dash tablet", "dash", "10.0.0.9", tag).get("id");
+        check(p.check(k6, null) != null, "here: asking to pair changes nothing");
+        p.approve(id);
+        check(p.check(k6, null) == null && p.devices().size() == 5 && p.here() == 5, "here: until it's allowed");
+        check(!Json.write(p.devices()).contains(tag), "here: the tag isn't shown to anyone");
+        // four of them last here 4 days ago
+        long old = System.currentTimeMillis() - 4 * 86400000L;
+        Map<String, Object> m = Json.parseObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        for (Object o : (List<Object>) m.get("devices")) if (!"trip".equals(((Map<String, Object>) o).get("type"))) ((Map<String, Object>) o).put("seen", old);
+        java.nio.file.Files.write(f.toPath(), Json.write(m).getBytes(StandardCharsets.UTF_8));
+        // in a controller: a live screen is one long request, and counts as here for as long as it's open
+        final Engine e = controller(dir);
+        try {
+            final Http.Request q = new Http.Request();
+            q.method = "GET"; q.path = "/api/stream"; q.remote = java.net.InetAddress.getByName("10.0.0.2");
+            q.headers.put(Pairing.HEADER, k3);
+            java.lang.reflect.Method guard = Engine.class.getDeclaredMethod("guard", Http.Request.class, Http.Response.class, Http.Handler.class, String.class);
+            final java.lang.reflect.Method page = Engine.class.getDeclaredMethod("dashPage", Http.Request.class, Http.Response.class);
+            guard.setAccessible(true); page.setAccessible(true);
+            Http.Handler h = (a, b) -> { try { page.invoke(e, a, b); } catch (ReflectiveOperationException x) { throw new IOException(x); } };
+            Thread t = new Thread(() -> { try { guard.invoke(e, q, response(new ByteArrayOutputStream()), h, "dash"); } catch (ReflectiveOperationException ignored) { } });
+            t.setDaemon(true);
+            t.start();
+            Thread.sleep(400);
+            long s1 = tripSeen(ask(e, "/api/pairing/list", false));
+            Thread.sleep(700);
+            Map<String, Object> l = Json.parseObject(ask(e, "/api/pairing/list", false));
+            check(t.isAlive() && tripSeen(Json.write(l)) > s1, "here: a live screen keeps itself here");
+            long here = ((List<Object>) l.get("devices")).stream().filter(x -> Boolean.TRUE.equals(((Map<String, Object>) x).get("here"))).count();
+            Map<String, Object> home = Json.parseObject(ask(e, "/api/home", false));
+            check(here == 1 && ((Number) home.get("paired_here")).intValue() == 1 && ((Number) home.get("paired")).intValue() == 5, "here: 1 of 5 connected now");
+            q.path = "/api/pairing/remove_away"; q.method = "POST";
+            Http.Response no = response(new ByteArrayOutputStream());
+            guard.invoke(e, q, no, h, "dash");
+            check(((List<Object>) Json.parseObject(ask(e, "/api/pairing/list", false)).get("devices")).size() == 5, "here: a tablet can't clear the list without the PIN");
+            check(post(e, "/api/pairing/remove_away").contains("4 removed") && ((List<Object>) Json.parseObject(ask(e, "/api/pairing/list", false)).get("devices")).size() == 1,
+                    "here: the ones not connected, removed together");
+        } finally {
+            e.stop();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static long tripSeen(String list) {
+        for (Object o : (List<Object>) Json.parseObject(list).get("devices"))
+            if ("trip".equals(((Map<String, Object>) o).get("type"))) return ((Number) ((Map<String, Object>) o).get("seen")).longValue();
+        return 0;
+    }
+
+    static Http.Response response(java.io.OutputStream o) {
+        try {
+            java.lang.reflect.Constructor<Http.Response> c = Http.Response.class.getDeclaredConstructor(java.io.OutputStream.class);
+            c.setAccessible(true);
+            return c.newInstance(o);
+        } catch (ReflectiveOperationException x) { throw new IllegalStateException(x); }
+    }
+
+    /** A question from the account site, as an owner or as RallyDash's admin: the answer. */
+    static String ask(Engine e, String path, boolean admin) throws Exception { return relay(e, Json.obj("id", "x", "path", path), admin); }
+
+    static String post(Engine e, String path) throws Exception { return relay(e, Json.obj("id", "x", "path", path, "method", "POST", "body", "{}"), false); }
+
+    static String relay(Engine e, Map<String, Object> m, boolean admin) throws Exception {
+        java.lang.reflect.Field f = Engine.class.getDeclaredField("manage");
+        f.setAccessible(true);
+        if (admin) m.put("admin", true);
+        StringBuilder sb = new StringBuilder();
+        for (byte[] b : ((Manage) f.get(e)).run(m, System.currentTimeMillis())) sb.append(Json.parseObject(new String(b, StandardCharsets.UTF_8)).get("data"));
+        return sb.toString();
+    }
+
+    /** 2.18.1: RallyDash's server addresses go only to its admin; the owner's own video server stays the owner's. */
+    static void adminOnly() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("adm").toFile();
+        Engine e = controller(dir);
+        try {
+            e.changeSettings(Json.obj("aws_host", "abc-ats.iot.example.com", "cred_host", "abc.credentials.example.com", "s3_bucket", "the-log-bucket",
+                    "thing_name", "veh-1234", "video_url_2", "rtsp://me:pw@my.own.server/cam", "vehicle_name", "Micra"));
+            e.carVideo(Json.obj("video", Json.obj("url", "rtsp://veh-1234:pw@video.example.com:8554/car/veh-1234")));
+            Log.w("cannot reach the credentials endpoint abc.credentials.example.com: no route");
+            String owner = ask(e, "/api/status", false), admin = ask(e, "/api/status", true), log = ask(e, "/api/log", false);
+            for (String x : new String[]{"abc-ats.iot", "abc.credentials", "the-log-bucket", "veh-1234", "video.example.com"}) {
+                check(!owner.contains(x) && !log.contains(x), "admin only: an owner isn't sent " + x);
+                check(admin.contains(x), "admin only: the admin is sent " + x);
+            }
+            check(log.contains("cannot reach the credentials endpoint RallyDash") && ask(e, "/api/log", true).contains("abc.credentials"), "admin only: the log, too");
+            check(owner.contains("my.own.server") && owner.contains("Micra") && owner.contains("\"storage_set\":true") && owner.contains("\"diagnostics\":false"),
+                    "admin only: the owner's own things are still there");
+            check(!admin.contains(":pw@"), "admin only: no passwords, even so");
+            // a tablet in the car saying it's the admin isn't
+            Http.Request q = new Http.Request();
+            q.method = "GET"; q.path = "/api/status"; q.query = "admin=true"; q.remote = java.net.InetAddress.getLoopbackAddress();
+            q.headers.put("admin", "true");
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            java.lang.reflect.Method page = Engine.class.getDeclaredMethod("dashPage", Http.Request.class, Http.Response.class);
+            page.setAccessible(true);
+            page.invoke(e, q, response(o));
+            check(o.toString("UTF-8").contains("\"diagnostics\":false") && !o.toString("UTF-8").contains("abc-ats"), "admin only: not by asking for it");
+        } finally {
+            e.stop();
+        }
     }
 
     /** 2.18.0: recording left on doesn't start by itself at the next outing, but carries on after a short break. */

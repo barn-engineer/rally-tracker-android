@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.18.1
+
+- **Settings › Pairing shows what's connected now.** It used to say *10 paired*, which looked like ten devices connected.
+  It was every tablet, phone and browser ever paired, as nothing cleared the old ones. The number is now what is
+  connected at this moment. The rest are folded away under *Paired before, not connected now*, with when each was
+  last used, and **Remove all of these** clears them in one go.
+- **A tablet that's paired again replaces its old entry**, instead of adding another (reinstalled, for example). This
+  is for RallyDash Dash and Trip. Entries from before this version have to be removed once by hand.
+- **Adding a tablet is clearer.** *Add tablets for 15 minutes* is now **Add a tablet**. The page says what to do next:
+  open RallyDash Dash or Trip on the tablet, and it connects by itself with no PIN. The controller still stops taking
+  new tablets after 15 minutes, for safety, but there's no countdown to puzzle over. The button is hidden while it's
+  already ready for one. *Tablets and Wi-Fi* is now *Tablet options*.
+- **AWS and video addresses are gone from the pages**: the server, client ID, log bucket, the live video address and
+  their settings, and from the messages and the log. The controller doesn't send them, so they aren't just hidden.
+  Only RallyDash's admin gets them, for diagnostics: signed in on the website with two-factor on, managing their own
+  car. There they're marked *(admin)*. Your own video server's address, if you typed one in, stays in Settings › Live
+  video.
+
+To deploy: publish the apps, and RallyDash Cloud 1.45.1 for the admin's view and the website's list.
+
 ## 2.18.0
 
 **Camera recordings upload to your RallyDash account** (with RallyDash Cloud 1.45.0).

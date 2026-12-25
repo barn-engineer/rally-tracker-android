@@ -72,7 +72,7 @@ section[hidden] { display: none; }
   </details>
   <div id="s3Extra" hidden>
     <p class="muted" style="margin:10px 0 0">This file is from before the backup was added. For log upload and backups, enter what
-      aws\setup-log-upload.ps1 printed (or skip: you can do it later in Settings → Log upload).</p>
+      aws\setup-log-upload.ps1 printed (or skip: you can come back to this page later).</p>
     <div class="field"><label for="s3_bucket">Log bucket</label><input id="s3_bucket" placeholder="rallydash-logs-123456789012"></div>
     <div class="field"><label for="cred_host">Credentials endpoint</label><input id="cred_host" placeholder="xxxx.credentials.iot.eu-west-1.amazonaws.com"></div>
     <button type="button" id="s3Save">Save these</button>
@@ -197,7 +197,7 @@ async function drawCar() {
   const c = S.settings, a = S.aws || {};
   $('carNow').className = 'live ' + (a.certs ? (a.state === 'connected' ? 'ok' : '') : '');
   $('carNow').innerHTML = a.certs
-    ? 'This phone is <b>' + esc(c.vehicle_name || c.thing_name || 'a car') + '</b>' + (c.thing_name ? ' <span class="muted">(' + esc(c.thing_name) + ')</span>' : '') +
+    ? 'This phone is <b>' + esc(c.vehicle_name || 'a car') + '</b>' +
       '<br>RallyDash: ' + (a.state === 'connected' ? 'connected' : a.enabled ? esc(a.state + (a.message ? ': ' + a.message : '')) : 'tracker off') +
       '<br><span class="muted">Nothing more to do here: press Next.</span>'
     : 'No car yet.';
@@ -208,8 +208,7 @@ async function drawCar() {
   else $('regBox').hidden = false;
   $('regIntro').hidden = reg;
   $('fileWay').hidden = reg;
-  $('s3Extra').hidden = !a.certs || (c.s3_bucket && c.cred_host);
-  $('s3_bucket').value = c.s3_bucket || ''; $('cred_host').value = c.cred_host || '';
+  $('s3Extra').hidden = !a.certs || S.storage_set;
   checkBackup();
 }
 $('secrets').onchange = async () => {
@@ -247,11 +246,11 @@ $('regcode').addEventListener('keydown', e => { if (e.key === 'Enter') $('regist
 $('s3Save').onclick = async () => {
   const b = { s3_bucket: $('s3_bucket').value.trim(), cred_host: $('cred_host').value.trim() };
   if (!b.s3_bucket || !b.cred_host) return msg('Both are needed', true);
-  if (await set(Object.assign(b, { role_alias: S.settings.role_alias || 'rallydash-logs' }))) { msg('Saved'); drawCar(); }
+  if (await set(Object.assign(b, { role_alias: 'rallydash-logs' }))) { msg('Saved'); drawCar(); }
 };
 async function checkBackup() {
   $('restoreBox').hidden = true;
-  if (!S.aws || !S.aws.certs || !S.settings.s3_bucket || !S.settings.cred_host) return;
+  if (!S.aws || !S.aws.certs || !S.storage_set) return;
   let j;
   try { j = await (await fetch('api/backup')).json(); } catch (_) { return; }
   if (!j.ok || !j.items || !j.items.length) return;
@@ -409,7 +408,7 @@ async function drawExtras() {
   await status();
   const c = S.settings;
   $('o-tracker').checked = !!c.tracker; $('o-upload').checked = !!c.upload; $('o-motion').checked = !!c.motion; $('o-log').checked = c.log !== 'off';
-  $('o-upload').disabled = !c.s3_bucket || !c.cred_host;
+  $('o-upload').disabled = !S.storage_set;
   $('o-pin').value = '';
   $('o-pin').placeholder = c.admin_pin_set ? 'set: type a new one to change it' : 'none';
 }
@@ -424,11 +423,11 @@ async function drawDone() {
   await status();
   const c = S.settings, a = S.aws || {}, g = S.gps || {};
   const link = (LINKS.find(l => l.v === c.link) || {}).t || c.link;
-  const rows = [['Car', c.vehicle_name || c.thing_name || 'not set'], ['RallyDash', a.certs ? (a.state === 'connected' ? 'connected' : a.state) : 'no identity'],
+  const rows = [['Car', c.vehicle_name || 'not set'], ['RallyDash', a.certs ? (a.state === 'connected' ? 'connected' : a.state) : 'no identity'],
     ['Engine data', link + (S.fresh ? ' · working' : '')], ['GPS', ((GPSES.find(x => x.v === c.gps_source) || {}).t || c.gps_source) + (g.state === 'fix' ? ' · fix' : '')],
     ['Dash', c.dash_tiles && c.dash_tiles.length ? c.dash_tiles.length + ' gauges, custom' : 'stock for ' + SOURCE_NAME[S.source || 'speeduino']],
     ['Options', ['tracker', 'upload', 'motion'].filter(k => c[k]).join(', ') || 'none'],
-    ['Backup', S.backup && S.backup.state === 'ok' ? 'saved' : c.s3_bucket && c.cred_host ? 'after setup' : 'needs the log bucket (Settings → Log upload)']];
+    ['Backup', S.backup && S.backup.state === 'ok' ? 'saved' : S.storage_set ? 'after setup' : 'needs the log storage (step 1)']];
   $('summary').innerHTML = rows.map(r => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('');
 }
 // on a dash or trip tablet (the RallyDash app), "home" is that tablet's own page, whichever it is

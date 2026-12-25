@@ -119,7 +119,7 @@ button, pick the device, and press Run. Or:
 
 **Adding a tablet** (2.16.0): the controller's screen shows a QR code for the car's Wi-Fi and one for the apps.
 Install RallyDash Dash or Trip from it, open it, and it **joins by itself** (no admin PIN, for 15 minutes after the
-controller starts or after *Add tablets*) and becomes the car's screen in **kiosk mode** (the home screen, pinned).
+controller starts or after *Add a tablet*) and becomes the car's screen in **kiosk mode** (the home screen, pinned).
 A locked-down kiosk mode needs one adb command on a freshly reset tablet. See `KIOSK.md`.
 
 **Upgrading from 2.1 or earlier**, where one RallyDash app was both the controller and the displays: RallyDash
@@ -242,8 +242,8 @@ Nothing on the car's Wi-Fi can see or change anything until it is paired with th
   in a browser, enter a name and the PIN. Done.
 - **A new controller** (no PIN yet): with the setup code on its screen, as above.
 - **Joining by itself** (2.16.0): the RallyDash Dash and Trip apps on the car's Wi-Fi join with no PIN for 15
-  minutes after the controller starts, or after *Add tablets* (its screen, or Settings › Pairing). A tablet that
-  joined this way can't reset the admin PIN. Switch it off in Settings › Pairing › *Tablets and Wi-Fi*.
+  minutes after the controller starts, or after *Add a tablet* (its screen, or Settings › Pairing). A tablet that
+  joined this way can't reset the admin PIN. Switch it off in Settings › Pairing › *Tablet options*.
 - **Without the PIN**: *No PIN? Ask to be allowed instead* shows a 6-digit code. Allow it after checking the same
   code shows on the controller's notification or status page, or on a paired device (Settings › Pairing).
 - The **camera phone** always asks with a code (see `CAMERA-PHONE.md`).
@@ -314,7 +314,7 @@ gateway, and it sends its beacon on the hotspot too), and it uses mobile data fo
   **Hotspot off: tap to turn it on**, that opens the same page (after a minute, in case it's joining a network).
   On a Samsung, *Auto Hotspot* may do it by itself. A router wired to the car's 12 V comes back by itself.
 - Put the hotspot's name and password under **Add a tablet** on the controller's screen (or Settings › Pairing ›
-  Tablets and Wi-Fi), so it shows a QR code that joins a tablet to it.
+  Tablet options), so it shows a QR code that joins a tablet to it.
 - Some phones can keep the hotspot on **while joined to a Wi-Fi router** (Samsung: *Wi-Fi sharing*), which
   gives the tablets the router's internet; others turn the hotspot off when they join one.
 - A router with a roof antenna holds a mobile signal better than a phone inside the cage, especially in forest

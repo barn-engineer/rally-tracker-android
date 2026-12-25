@@ -73,7 +73,7 @@ public final class Config {
     public boolean webAccess = true;
     /**
      * 2.16.0: RallyDash Dash and Trip apps on the car's Wi-Fi join without the admin PIN while the controller's
-     * "add tablets" window is open (15 minutes after it starts, or after Add tablets on its screen or in Settings).
+     * "add tablets" window is open (15 minutes after it starts, or after Add a tablet on its screen or in Settings).
      */
     public boolean autoJoin = true;
     /** 2.16.0: a tablet that joins becomes the car's screen by itself (kiosk mode: its home screen, pinned). */

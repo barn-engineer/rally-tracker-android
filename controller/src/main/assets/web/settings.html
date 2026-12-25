@@ -41,6 +41,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; }
 dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+/* server addresses and names: only for RallyDash's admin, who gets them from the controller (2.18.1) */
+html:not(.diag) .diag { display: none !important; }
 /* pairing: devices waiting, and those paired */
 .plist { list-style: none; margin: 6px 0 0; padding: 0; }
 .plist li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
@@ -204,21 +206,21 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
     <div class="actions"><button type="button" class="edit">Settings</button></div>
     <form class="panel" hidden>
       <div class="grid">
-        <label>Server address <input data-key="aws_host" placeholder="xxxx-ats.iot.eu-west-1.amazonaws.com"></label>
-        <label>Thing name <input data-key="thing_name"></label>
+        <label class="diag">Server address <input data-key="aws_host" placeholder="xxxx-ats.iot.eu-west-1.amazonaws.com"></label>
+        <label class="diag">Thing name <input data-key="thing_name"></label>
         <label>Messages a second <input data-key="aws_hz" type="number" step="0.5"><small>Faster GPS fixes go in each message's pts</small></label>
       </div>
       <p class="muted" style="margin:12px 0 6px">Make this controller a car with a <b>registration code</b> from account.rally-tracker.co.uk (<i>My cars › Register a car</i>):</p>
       <div class="grid"><label>Registration code <input id="regcode" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN"></label></div>
       <div class="actions" style="justify-content:flex-start"><button type="button" id="register">Register</button></div>
-      <p class="muted" style="margin:12px 0 6px">Or choose a car's <b>Secrets.h</b> from aws\new-vehicle.ps1 (or the CA, certificate and key joined in one text file).</p>
-      <input type="file" id="secrets" accept=".h,.txt,.pem,text/plain">
+      <p class="muted diag" style="margin:12px 0 6px">Or choose a car's <b>Secrets.h</b> from aws\new-vehicle.ps1 (or the CA, certificate and key joined in one text file).</p>
+      <input type="file" id="secrets" class="diag" accept=".h,.txt,.pem,text/plain">
       <div class="checks" id="checks"></div>
       <details class="adv"><summary>Advanced</summary><div class="grid">
         <label>At least (s) between messages <input data-key="min_interval_s" type="number" step="0.1"><small>0 = no limit</small></label>
-        <label>Client ID <input data-key="client_id"><small>auto = thing name + "-tablet"; each device needs its own</small></label>
-        <label>Topic <input data-key="topic"></label>
-        <label>Registration address <input data-key="register_url" placeholder="https://account.rally-tracker.co.uk/api/car/register"><small>Empty = the RallyDash account site</small></label>
+        <label class="diag">Client ID <input data-key="client_id"><small>auto = thing name + "-tablet"; each device needs its own</small></label>
+        <label class="diag">Topic <input data-key="topic"></label>
+        <label class="diag">Registration address <input data-key="register_url" placeholder="https://account.rally-tracker.co.uk/api/car/register"><small>Empty = the RallyDash account site</small></label>
         <label>Extra fields <input data-key="extra_fields"><small>gps_ms, alt, sats, hdop, course, g</small></label>
         <label>ECU bytes sent <select data-key="ecu_bytes"><option value="0">All 123</option><option value="40">First 40 (as the ESP32)</option></select></label>
       </div></details>
@@ -231,13 +233,18 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
     <p class="note" id="n-pair"></p>
     <div id="pairreq"></div>
     <ul class="plist" id="pairlist"></ul>
-    <p class="note muted">The switch lets plain web browsers ask to pair (off: only the RallyDash and RallyDash Camera apps). Everything still has to be allowed here or in the controller's notification.</p>
+    <details class="adv" id="awaybox" hidden><summary id="awaysum"></summary>
+      <p class="muted">Each tablet, phone or browser that has ever been paired stays here until it's removed. They can still connect:
+        remove any you don't use.</p>
+      <ul class="plist" id="awaylist"></ul>
+      <div class="actions"><button type="button" id="awayall">Remove all of these</button></div></details>
+    <p class="muted">The switch at the top lets web browsers pair too, not just the RallyDash apps.</p>
     <p id="joinline"></p>
-    <div class="actions"><button type="button" id="addtabs">Add tablets for 15 minutes</button><button type="button" class="edit">Tablets and Wi-Fi</button></div>
+    <div class="actions"><button type="button" id="addtabs">Add a tablet</button><button type="button" class="edit">Tablet options</button></div>
     <form class="panel" hidden>
       <div class="grid">
-        <label class="check wide"><input type="checkbox" data-key="auto_join"> RallyDash Dash and Trip tablets join by themselves, without the admin PIN,
-          for 15 minutes after the controller starts or after <i>Add tablets</i></label>
+        <label class="check wide"><input type="checkbox" data-key="auto_join"> New tablets don't need the admin PIN: RallyDash Dash and Trip connect by themselves,
+          but only in the 15 minutes after the controller starts or after pressing <i>Add a tablet</i></label>
         <label class="check wide"><input type="checkbox" data-key="tablet_kiosk"> A tablet that joins becomes this car's screen (kiosk mode: its home screen, pinned)</label>
         <label>The car's Wi-Fi name <input data-key="wifi_ssid" autocomplete="off" spellcheck="false"><small>For the QR code on the controller's screen that joins a tablet to it</small></label>
         <label>Its password <input data-key="wifi_password" type="password" autocomplete="off"><small>Empty for an open network</small></label>
@@ -290,15 +297,15 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
     <p class="note" id="n-up"></p><dl id="d-up"></dl>
     <div class="actions"><button type="button" id="upnow">Upload now</button><button type="button" class="edit">Settings</button></div>
     <form class="panel" hidden>
-      <p class="muted" style="margin:0 0 10px">Run aws\setup-log-upload.ps1 once; it prints these four values.</p>
+      <p class="muted diag" style="margin:0 0 10px">Run aws\setup-log-upload.ps1 once; it prints these four values.</p>
       <div class="grid">
-        <label>Bucket <input data-key="s3_bucket"></label>
-        <label>Bucket's region <input data-key="s3_region"></label>
-        <label>Credentials endpoint <input data-key="cred_host" placeholder="xxxx.credentials.iot.eu-west-1.amazonaws.com"></label>
-        <label>Role alias <input data-key="role_alias"></label>
+        <label class="diag">Bucket <input data-key="s3_bucket"></label>
+        <label class="diag">Bucket's region <input data-key="s3_region"></label>
+        <label class="diag">Credentials endpoint <input data-key="cred_host" placeholder="xxxx.credentials.iot.eu-west-1.amazonaws.com"></label>
+        <label class="diag">Role alias <input data-key="role_alias"></label>
       </div>
       <details class="adv"><summary>Advanced</summary><div class="grid">
-        <label>Folder in the bucket <input data-key="s3_prefix"><small>Then the thing name, then each run</small></label>
+        <label class="diag">Folder in the bucket <input data-key="s3_prefix"><small>Then the thing name, then each run</small></label>
         <label>Upload every (s) <input data-key="upload_every_s" type="number"></label>
       </div></details>
     </form>
@@ -555,15 +562,16 @@ async function pairLoad() {
   let j;
   try { j = await (await fetch('api/pairing/list', { cache: 'no-store' })).json(); } catch (_) { return; }
   if (!j.ok) return;
-  const sig = JSON.stringify([j.devices.map(d => [d.id, d.name, Math.round(d.seen / 60000)]), j.pending.map(r => r.id), j.you]);
+  const sig = JSON.stringify([j.devices.map(d => [d.id, d.name, d.here, d.here ? 0 : ago(d.seen)]), j.pending.map(r => r.id), j.you]);
   const n = j.devices.length, w = j.pending.length;
-  card('pair', w ? 'warn' : 'ok', w ? w + ' waiting' : n + ' paired', '');
-  // 2.16.0: the add-tablets window
+  const on = j.devices.filter(d => d.here).length;
+  card('pair', w ? 'warn' : 'ok', w ? w + ' waiting' : on + ' connected', '');
+  // 2.16.0: new tablets connect by themselves for a while
   const left = j.join_left_s || 0;
-  $('joinline').textContent = !j.auto_join ? 'Tablets don\u2019t join by themselves: pair them with the admin PIN.'
-    : left > 0 ? 'Adding tablets: RallyDash Dash and Trip on the car\u2019s Wi-Fi join by themselves for the next ' + Math.ceil(left / 60) + ' min.'
-    : 'Not adding tablets just now. Add tablets lets RallyDash Dash and Trip join by themselves for 15 minutes.';
-  $('addtabs').hidden = !j.auto_join;
+  $('joinline').textContent = !j.auto_join ? 'To add a tablet, open RallyDash Dash or Trip on it and enter the admin PIN.'
+    : left > 0 ? 'Ready for a new tablet: join it to the car\u2019s Wi-Fi and open RallyDash Dash or Trip. It connects by itself, with no PIN.'
+    : 'To add a tablet, press Add a tablet, then open RallyDash Dash or Trip on it.';
+  $('addtabs').hidden = !j.auto_join || left > 0;
   if (sig === pairSig) return;
   pairSig = sig;
   const req = $('pairreq');
@@ -585,12 +593,17 @@ async function pairLoad() {
   }
   const ul = $('pairlist');
   ul.innerHTML = '';
+  const away = $('awaylist');
+  away.innerHTML = '';
+  $('awaybox').hidden = on === n;
+  $('awaysum').textContent = 'Paired before, not connected now (' + (n - on) + ')';
+  if (n && !on) ul.innerHTML = '<li class="muted">Nothing is connected just now.</li>';
   if (!n) ul.innerHTML = '<li class="muted">Nothing paired yet. Open RallyDash on a tablet (as a display), or RallyDash Camera, and it asks to pair.</li>';
   for (const d of j.devices) {
     const li = document.createElement('li');
     li.innerHTML = '<span class="who"></span><span class="muted"></span><button>Remove</button>';
     li.querySelector('.who').textContent = d.name + (d.id === j.you ? ' (this one)' : '');
-    li.querySelector('.muted').textContent = [PTYPES[d.type] || d.type, d.auto ? 'joined by itself' : null, d.ip, d.seen ? 'seen ' + ago(d.seen) : null].filter(Boolean).join(' · ');
+    li.querySelector('.muted').textContent = [PTYPES[d.type] || d.type, d.ip, d.here ? 'connected now' : d.seen ? 'last used ' + ago(d.seen) : null].filter(Boolean).join(' · ');
     li.querySelector('button').onclick = async ev => {
       const b = ev.target;
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Remove: sure?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Remove'; }, 4000); return; }
@@ -598,16 +611,25 @@ async function pairLoad() {
       if (!res.ok) alertIn(b, res.message);
       pairSig = ''; pairLoad();
     };
-    ul.appendChild(li);
+    (d.here ? ul : away).appendChild(li);
   }
 }
+
+$('awayall').onclick = async ev => {
+  const b = ev.target;
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Remove them all: sure? They\u2019d need pairing again'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Remove all of these'; }, 5000); return; }
+  const r = await post('api/pairing/remove_away', {});
+  b.dataset.sure = ''; b.textContent = 'Remove all of these';
+  if (!r.ok) alertIn(b, r.message);
+  pairSig = ''; pairLoad();
+};
 
 $('addtabs').onclick = async ev => {
   const b = ev.target;
   b.disabled = true;
   const r = await post('api/pairing/add_tablets', {});
   b.disabled = false;
-  if (!r.ok) alertIn(b, r.message); else { const n = b.closest('.card').querySelector('.note'); if (n) n.textContent = r.message; }
+  if (!r.ok) alertIn(b, r.message);
   pairSig = ''; pairLoad();
 };
 
@@ -615,6 +637,7 @@ async function refresh() {
   let s;
   try { s = await (await fetch('api/status')).json(); } catch (_) { return; }
   S = s;
+  document.documentElement.classList.toggle('diag', !!s.diagnostics);     // 2.18.1: RallyDash's admin sees the server addresses
   pairLoad();
   if (s.setup_needed && !/[?&]nosetup/.test(location.search)) { location.replace('/setup'); return; }
   document.documentElement.dataset.theme = s.settings.theme;
@@ -671,8 +694,8 @@ async function refresh() {
   const a = s.aws;
   const aw = !a.enabled ? ['warn', 'Off'] : a.state === 'connected' ? ['ok', 'Connected'] : ['bad', a.state.replace('_', ' ')];
   card('aws', aw[0], aw[1], a.state === 'connected' || !a.enabled ? '' : a.message);
-  dl('d-aws', [['Host', a.host], ['Client ID', a.client_id], ['Waiting to send', a.queue], ['Sent', a.sent],
-    ['Certificates', a.certs ? 'present' : 'not imported']]);
+  dl('d-aws', [['Server (admin)', a.host], ['Client ID (admin)', a.client_id], ['Waiting to send', a.queue], ['Sent', a.sent],
+    ['Registered', a.certs ? 'yes' : 'no']]);
 
   // live video (2.9.0): RallyDash's address for this car, or one set here; the camera phone takes it from here
   const vi = s.video || {};
@@ -683,7 +706,7 @@ async function refresh() {
   const DOES = { stream: 'streams live', record: 'records to the phone', both: 'streams and records', off: 'off' };
   const v2 = vi.cam2 || {};
   dl('d-video', [['Camera 1', DOES[vi.does] || null],
-    ['Address', vi.url || null], ['Camera 2', DOES[v2.does] ? DOES[v2.does] + (v2.from === 'settings' ? ', to ' + v2.url : '') : null], ['RallyDash\u2019s for this car', vi.from === 'settings' ? vi.auto || 'none (no Camera service)' : null]]);
+    ['Address (admin)', vi.url || null], ['Camera 2', DOES[v2.does] ? DOES[v2.does] + (v2.from === 'settings' ? ', to the address set here' : '') : null], ['Camera 2\u2019s address (admin)', v2.url || null], ['RallyDash\u2019s address (admin)', vi.from === 'settings' ? vi.auto || null : null]]);
 
   // the camera phone, when there is one: it reports in to this controller
   // 2.10.0: up to two camera phones (each says which it is)
@@ -701,7 +724,7 @@ async function refresh() {
   const up = s.upload;
   const uw = !up.enabled ? ['warn', 'Off'] : up.state === 'ok' ? ['ok', 'OK'] : up.state === 'off' || up.state === 'starting' ? ['warn', 'Starting'] : ['bad', up.state.replace('_', ' ')];
   card('up', uw[0], uw[1], up.enabled ? up.message : '');
-  dl('d-up', [['Bucket', up.bucket || 'not set'], ['Sent', up.enabled ? up.sent_mb + ' MB in ' + up.parts + ' parts' : null],
+  dl('d-up', [['Bucket (admin)', up.bucket || null], ['Sent', up.enabled ? up.sent_mb + ' MB in ' + up.parts + ' parts' : null],
     ['Waiting', up.enabled ? up.waiting_mb + ' MB' : null], ['Last upload', up.last_ok ? new Date(up.last_ok * 1000).toTimeString().slice(0, 8) : null],
     ['Setup backup', !s.backup ? null : s.backup.state === 'ok' ? 'saved ' + new Date(s.backup.last_ms).toLocaleString() + (s.backup.pending ? ' (a change waiting)' : '')
       : s.backup.state === 'error' ? 'failed: ' + s.backup.message : s.backup.message || s.backup.state]]);
@@ -714,7 +737,7 @@ async function refresh() {
   dl('d-trip', [['Total', t.total_m !== undefined ? (t.total_m / 1000).toFixed(2) + ' km' : null], ['Time zone', c.timezone]]);
 
   const n = s.network, host = n.ip || location.hostname;
-  dl('d-net', [['Vehicle', c.vehicle_name || null], ['Thing', c.thing_name || null], ['Network', n.up ? 'connected' : 'not connected'], ['Dashboard', 'http://' + host + ':' + n.dash_port],
+  dl('d-net', [['Vehicle', c.vehicle_name || null], ['Thing (admin)', c.thing_name || null], ['Network', n.up ? 'connected' : 'not connected'], ['Dashboard', 'http://' + host + ':' + n.dash_port],
     ['Trip meter', 'http://' + host + ':' + n.trip_port], ['Admin PIN', c.admin_pin_set ? 'set' : 'none']]);
 }
 

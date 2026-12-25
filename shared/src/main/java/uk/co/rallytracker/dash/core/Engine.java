@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.18.0";
+    public static final String VERSION = "2.18.1";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -394,6 +394,7 @@ public final class Engine {
             return;
         }
         req.who = d.type;
+        if (d != Pairing.LOCAL) req.device = d;
         if (d != Pairing.LOCAL && !d.type.equals("camera") && cfg.adminPin.isEmpty() && req.method.equals("GET")
                 && !p.startsWith("/api/") && (p.equals("/") || !p.contains(".") || p.endsWith(".html"))) {
             // a new controller, paired with its setup code but no admin PIN yet: back to set it
@@ -465,11 +466,19 @@ public final class Engine {
         return "browser";
     }
 
-    /** 2.16.0: how long the add-tablets window stays open (after the controller starts, or Add tablets). */
+    private static final java.util.regex.Pattern DEVICE = java.util.regex.Pattern.compile("RallyDashDevice/([0-9a-f]{16})");
+
+    /** 2.18.1: which tablet is asking (the Dash and Trip apps say), or null. */
+    static String deviceOf(Http.Request req) {
+        java.util.regex.Matcher m = DEVICE.matcher(req.headers.getOrDefault("user-agent", ""));
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** 2.16.0: how long the add-tablets window stays open (after the controller starts, or Add a tablet). */
     public static final long JOIN_MS = 15 * 60_000L;
     private volatile long joinUntil = System.currentTimeMillis() + JOIN_MS;
 
-    /** Opens the add-tablets window for another 15 minutes (Add tablets, on the controller's screen or in Settings). */
+    /** Opens the add-tablets window for another 15 minutes (Add a tablet, on the controller's screen or in Settings). */
     public long openJoin() {
         joinUntil = System.currentTimeMillis() + JOIN_MS;
         Log.i("pairing: add-tablets window open for 15 minutes");
@@ -510,11 +519,11 @@ public final class Engine {
                 String t = typeOf(req, site);
                 if (!tabletApp(t)) { res.json(403, Json.obj("ok", false, "message", "Only the RallyDash Dash and Trip apps join by themselves")); return; }
                 if (joinLeftS() <= 0) {
-                    res.json(403, Json.obj("ok", false, "message", "The controller isn't adding tablets just now: tap Add tablets on its screen "
+                    res.json(403, Json.obj("ok", false, "message", "The controller isn't taking new tablets just now: press Add a tablet on its screen "
                             + "(or Settings › Pairing on a paired tablet), or pair with the admin PIN."));
                     return;
                 }
-                paired(res, pairing.addAuto(Json.str(b, "name", ""), t, ip), Json.obj("ok", true, "message", "Joined", "kiosk", cfg.tabletKiosk));
+                paired(res, pairing.addAuto(Json.str(b, "name", ""), t, ip, deviceOf(req)), Json.obj("ok", true, "message", "Joined", "kiosk", cfg.tabletKiosk));
                 return;
             }
             if (p.equals("/api/pair/request") && req.method.equals("POST")) {
@@ -525,7 +534,7 @@ public final class Engine {
                             + "settings (Pairing), on the controller or a paired dash or trip tablet."));
                     return;
                 }
-                res.json(200, Json.obj("ok", true, "request", pairing.request(Json.str(b, "name", ""), t, ip)));
+                res.json(200, Json.obj("ok", true, "request", pairing.request(Json.str(b, "name", ""), t, ip, deviceOf(req))));
                 return;
             }
             if (p.equals("/api/pair/pin") && req.method.equals("POST")) {
@@ -542,7 +551,7 @@ public final class Engine {
                 }
                 String why = pins.check(cfg.adminPin, Json.str(b, "pin", ""));
                 if (why != null) { res.json(403, Json.obj("ok", false, "message", why)); return; }
-                paired(res, pairing.add(Json.str(b, "name", ""), t, ip), Json.obj("ok", true, "message", "Paired"));
+                paired(res, pairing.add(Json.str(b, "name", ""), t, ip, deviceOf(req)), Json.obj("ok", true, "message", "Paired"));
                 return;
             }
             if (p.equals("/api/pair/setup") && req.method.equals("POST")) {
@@ -555,7 +564,7 @@ public final class Engine {
                 if (t.equals("browser") && !cfg.webAccess) { res.json(403, Json.obj("ok", false, "message", "Browser access is off on this controller.")); return; }
                 String why = setups.check(code, Json.str(b, "code", "").replaceAll("\\D", ""));
                 if (why != null) { res.json(403, Json.obj("ok", false, "message", why.replace("PIN", "setup code"))); return; }
-                paired(res, pairing.add(Json.str(b, "name", ""), t, ip), Json.obj("ok", true, "message", "Paired: now set the admin PIN"));
+                paired(res, pairing.add(Json.str(b, "name", ""), t, ip, deviceOf(req)), Json.obj("ok", true, "message", "Paired: now set the admin PIN"));
                 return;
             }
             if (p.equals("/api/pair/recover") && req.method.equals("POST")) {
@@ -567,7 +576,7 @@ public final class Engine {
                 String why = recoveries.check(cfg.adminRecovery, AdminPin.normRecovery(Json.str(b, "code", "")));
                 if (why != null) { res.json(403, Json.obj("ok", false, "message", why.replace("PIN", "recovery code"))); return; }
                 String code = newPin(np, "recovered with the recovery code");
-                paired(res, pairing.add(Json.str(b, "name", ""), typeOf(req, site), ip),
+                paired(res, pairing.add(Json.str(b, "name", ""), typeOf(req, site), ip, deviceOf(req)),
                         Json.obj("ok", true, "message", "New PIN set", "recovery", code));
                 return;
             }
@@ -606,12 +615,13 @@ public final class Engine {
                 case "/api/pairing/approve": msg = pairing.approve(id); break;
                 case "/api/pairing/deny": msg = pairing.deny(id); break;
                 case "/api/pairing/remove": msg = pairing.remove(id) ? "Removed" : "Not found"; break;
+                case "/api/pairing/remove_away": { int n = pairing.removeAway(); msg = n + " removed"; break; }
                 case "/api/pairing/rename": msg = pairing.rename(id, Json.str(b, "name", "")) ? "Renamed" : "Not found"; break;
                 case "/api/pairing/add_tablets":
                     // 2.16.0: RallyDash Dash and Trip apps on the car's Wi-Fi join by themselves for the next 15 minutes
-                    if (!cfg.autoJoin) { res.json(409, Json.obj("ok", false, "message", "Tablets joining by themselves is switched off (Settings › Pairing)")); return; }
+                    if (!cfg.autoJoin) { res.json(409, Json.obj("ok", false, "message", "New tablets need the admin PIN on this controller (Settings › Pairing › Tablet options)")); return; }
                     openJoin();
-                    msg = "Adding tablets for 15 minutes: open RallyDash Dash or Trip on each one";
+                    msg = "Now open RallyDash Dash or Trip on the tablet";
                     break;
                 default: res.json(404, Json.obj("ok", false)); return;
             }
@@ -703,7 +713,7 @@ public final class Engine {
                 "key", tls == null ? null : Tls.shortPin(tls.pin()), "ind", snap.get("ind"), "alert", snap.get("alert"),
                 "services", services.status(System.currentTimeMillis()),
                 "update", appsInfo().get("update"),
-                "pending", pairing.pending(), "paired", pairing.devices().size(), "run", logger.status(), "web_access", c.webAccess,
+                "pending", pairing.pending(), "paired", pairing.devices().size(), "paired_here", pairing.here(), "run", logger.status(), "web_access", c.webAccess,
                 "auto_join", c.autoJoin, "join_left_s", joinLeftS(), "wifi_ssid", c.wifiSsid, "wifi_qr", wifiQr(c),
                 "net", network(), "hotspot_needed", hotspotNeeded());
     }
@@ -1382,6 +1392,47 @@ public final class Engine {
                 "services", services.status(System.currentTimeMillis()));
     }
 
+    /** RallyDash's own server addresses and names, in the settings: no use to an owner (2.18.1). */
+    private static final String[] SERVER_KEYS = {"aws_host", "client_id", "topic", "thing_name", "register_url",
+            "s3_bucket", "s3_region", "s3_prefix", "cred_host", "role_alias"};
+
+    /**
+     * 2.18.1: the status for whoever is asking. RallyDash's admin (signed in on the account site, managing a car of their
+     * own) gets the AWS and video server addresses, to look into a problem; anyone else's hasn't got them in it at all.
+     * An address the owner typed in (their own video server) stays in the settings: it's theirs to change.
+     */
+    @SuppressWarnings("unchecked")
+    Map<String, Object> statusFor(Http.Request req) {
+        Map<String, Object> m = new java.util.LinkedHashMap<>(status());
+        m.put("setup_needed", !cfg.setupDone && "browser".equals(req.who));   // the setup is done from a laptop: the tablets show their page
+        m.put("diagnostics", req.admin);
+        m.put("storage_set", !cfg.s3Bucket.isEmpty() && !cfg.credHost.isEmpty());
+        if (req.admin) return m;
+        without(m, "aws", "host", "client_id", "topic", "last_message");
+        without(m, "upload", "bucket");
+        without(m, "settings", SERVER_KEYS);
+        without(m, "video", "url", "auto");
+        without((Map<String, Object>) m.get("video"), "cam2", "url", "auto");
+        return m;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void without(Map<String, Object> m, String part, String... keys) {
+        if (!(m.get(part) instanceof Map)) return;
+        Map<String, Object> c = new java.util.LinkedHashMap<>((Map<String, Object>) m.get(part));
+        for (String k : keys) c.remove(k);
+        m.put(part, c);
+    }
+
+    /** An answer whose messages may name a server ("cannot reach ..."): for anyone but RallyDash's admin, it says RallyDash. */
+    private void answer(Http.Request req, Http.Response res, Object o) throws IOException {
+        String j = Json.write(o);
+        Config c = cfg;
+        if (!req.admin)
+            for (String host : new String[]{c.awsHost, c.credHost, c.s3Bucket}) if (host.length() > 5) j = j.replace(host, "RallyDash");
+        res.send(200, "application/json; charset=utf-8", j.getBytes(StandardCharsets.UTF_8), null);
+    }
+
     // ------------------------------------------------------------------ settings changes
     static final Set<String> LINK_KEYS = new HashSet<>(Arrays.asList("link", "bt_device", "usb_device", "obd_device", "baud", "mode", "poll_hz",
             "reply_timeout_ms", "expect_length", "stale_s", "request", "launch_byte", "squirts_per_cycle"));
@@ -1535,13 +1586,8 @@ public final class Engine {
                     return;
                 }
                 case "/api/state": res.json(200, dashSnapshot()); return;
-                case "/api/stream": stream(res, 1.0 / cfg.uiHz, this::dashSnapshot); return;
-                case "/api/status": {
-                    Map<String, Object> m = new java.util.LinkedHashMap<>(status());
-                    m.put("setup_needed", !cfg.setupDone && "browser".equals(req.who));   // the setup is done from a laptop: the tablets show their page
-                    res.json(200, m);
-                    return;
-                }
+                case "/api/stream": stream(req, res, 1.0 / cfg.uiHz, this::dashSnapshot); return;
+                case "/api/status": answer(req, res, statusFor(req)); return;
                 case "/api/raw": {
                     String hex = ecuHex(255);
                     synchronized (st) {
@@ -1554,7 +1600,7 @@ public final class Engine {
                 case "/api/log": {
                     long after = 0;
                     try { after = Long.parseLong(req.param("after") == null ? "0" : req.param("after")); } catch (NumberFormatException ignored) {}
-                    res.json(200, Log.since(after));
+                    answer(req, res, Log.since(after));
                     return;
                 }
                 case "/api/devices":
@@ -1826,11 +1872,12 @@ public final class Engine {
 
     private interface Snap { Map<String, Object> get(); }
 
-    private void stream(Http.Response res, double period, Snap snap) {
+    private void stream(Http.Request req, Http.Response res, double period, Snap snap) {
         try {
             OutputStream o = res.stream();
             o.write("retry: 1000\n\n".getBytes(StandardCharsets.UTF_8));
             while (!stopping) {
+                if (req.device != null) req.device.seen = System.currentTimeMillis();     // one long request: still here
                 o.write(("data: " + Json.write(snap.get()) + "\n\n").getBytes(StandardCharsets.UTF_8));
                 o.flush();
                 Thread.sleep((long) (period * 1000));
@@ -1929,7 +1976,7 @@ public final class Engine {
             if (p.startsWith("/fonts/") && p.indexOf("..") < 0 && asset(res, p.substring(1))) return;
             if (p.equals("/api/state")) { res.json(200, trip.snapshot()); return; }
             if (p.equals("/api/remote")) { res.json(200, remote.state()); return; }
-            if (p.equals("/api/stream")) { stream(res, 0.2, this::tripSnapshot); return; }
+            if (p.equals("/api/stream")) { stream(req, res, 0.2, this::tripSnapshot); return; }
             if (p.equals("/api/events")) {
                 try {
                     if (!Backup.usable(cfg) || !Certs.present(new File(pf.filesDir(), "certs"))) throw new IOException("Needs the car's RallyDash identity (register it first)");

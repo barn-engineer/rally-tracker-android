@@ -4,10 +4,10 @@
 
 Nothing technical, and no admin PIN:
 
-1. On the **controller's screen**, the *Add a tablet* card shows two QR codes (and *Add tablets for 15 minutes*,
+1. On the **controller's screen**, the *Add a tablet* card shows two QR codes (and *Add a tablet* to press,
    if the controller started more than 15 minutes ago).
 2. **Join the car's Wi-Fi**: point the tablet's camera at the first code. It appears once the car's Wi-Fi name and
-   password are in Settings › Pairing › *Tablets and Wi-Fi*; otherwise join it in the tablet's Wi-Fi settings.
+   password are in Settings › Pairing › *Tablet options*; otherwise join it in the tablet's Wi-Fi settings.
 3. **Get the app**: scan the second code, which opens the controller's Apps page, and install RallyDash Dash or
    Trip. Android asks once to allow installs from the browser, then *Install*.
 4. **Open the app.** It finds the controller, **joins by itself**, and becomes the car's screen. Android asks two
@@ -22,10 +22,10 @@ To leave it: unpin (hold Back and Overview together), then menu › *Kiosk mode�
 **Wi-Fi in kiosk mode** (2.17.0): menu › *Wi-Fi…* shows the tablet's Wi-Fi and whether the controller answers,
 and *Choose a network* opens Android's Wi-Fi panel; the screen is unpinned for it and pinned again afterwards.
 
-**Joining by itself** works for 15 minutes after the controller starts, and for 15 minutes after *Add tablets*
+**Joining by itself** works for 15 minutes after the controller starts, and for 15 minutes after *Add a tablet*
 (on its screen, or Settings › Pairing). At other times a tablet pairs with the admin PIN as before. Only the
 RallyDash Dash and Trip apps can join this way (not browsers or the camera), and a tablet that joined by itself
-can't reset the admin PIN. Settings › Pairing › *Tablets and Wi-Fi* turns joining by itself, and tablets
+can't reset the admin PIN. Settings › Pairing › *Tablet options* turns joining by itself, and tablets
 becoming kiosks, off.
 
 On a **new controller** (no admin PIN yet), the first tablet joins by itself too, then asks you to choose the

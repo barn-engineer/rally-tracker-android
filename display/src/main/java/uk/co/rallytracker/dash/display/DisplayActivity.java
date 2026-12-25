@@ -155,7 +155,7 @@ public class DisplayActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         // tells the controller this is a RallyDash display app, not a plain browser, when it asks to pair
-        s.setUserAgentString(s.getUserAgentString() + " RallyDashDisplay/" + Engine.VERSION);
+        s.setUserAgentString(s.getUserAgentString() + " " + agent());
         CookieManager.getInstance().setAcceptCookie(true);      // the pairing is a cookie, kept across restarts
         s.setDomStorageEnabled(true);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -769,7 +769,7 @@ public class DisplayActivity extends Activity {
     private volatile boolean joining;
 
     /**
-     * On the pairing page: while the controller is adding tablets (15 minutes after it starts, or after Add tablets),
+     * On the pairing page: while the controller is adding tablets (15 minutes after it starts, or after Add a tablet),
      * the RallyDash app joins without the admin PIN, then becomes the car's screen if the controller says so.
      */
     @SuppressWarnings("unchecked")
@@ -1118,11 +1118,19 @@ public class DisplayActivity extends Activity {
         restorePair(base);
         String ck = CookieManager.getInstance().getCookie(base);
         if (ck != null) c.setRequestProperty("Cookie", ck);
-        c.setRequestProperty("User-Agent", "RallyDashDisplay/" + Engine.VERSION);     // the controller tells dash and trip apart by it
+        c.setRequestProperty("User-Agent", agent());     // the controller tells dash and trip apart by it
         if (c instanceof javax.net.ssl.HttpsURLConnection) {
             ((javax.net.ssl.HttpsURLConnection) c).setSSLSocketFactory(Tls.pinned(prefs.pin.isEmpty() ? null : prefs.pin, null));
             ((javax.net.ssl.HttpsURLConnection) c).setHostnameVerifier(Tls.ANY_HOST);
         }
+    }
+
+    /** What this app calls itself, and which tablet it's on, so pairing it again replaces its old entry (2.18.1). */
+    @android.annotation.SuppressLint("HardwareIds")
+    private String agent() {
+        String t = uk.co.rallytracker.dash.core.Pairing.deviceTag(
+                android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID));
+        return "RallyDashDisplay/" + Engine.VERSION + (t == null ? "" : " RallyDashDevice/" + t);
     }
 
     private Map<String, Object> postJson(String base, String path, Map<String, Object> body) throws IOException {

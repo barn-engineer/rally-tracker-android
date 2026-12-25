@@ -99,6 +99,7 @@ public final class Manage {
         q.remote = InetAddress.getLoopbackAddress();       // as the controller's own screen
         q.secure = true;
         q.who = "local";
+        q.admin = Boolean.TRUE.equals(m.get("admin"));      // said by the account service, never by the page
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Http.Response r = new Http.Response(out);
         lastMs = nowMs;

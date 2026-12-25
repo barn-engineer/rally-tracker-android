@@ -149,7 +149,7 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
         <label>Its password <input id="wfPass" type="password" maxlength="63" autocomplete="off" style="letter-spacing:0;font-size:24px"></label>
         <div class="row"><button id="wfSave">Save, and show its QR code</button><span class="muted" id="wfMsg"></span></div>
       </div>
-      <div class="row"><button id="joinGo">Add tablets for 15 minutes</button></div>
+      <div class="row"><button id="joinGo">Add a tablet</button></div>
     </div>
   </section>
 
@@ -292,15 +292,14 @@ function render() {
   // 2.17.0: the hotspot
   $('hotspot').hidden = !h.hotspot_needed;
   $('hsGo').hidden = !(window.RallyDashController && window.RallyDashController.openHotspot);
-  const left = h.join_left_s || 0, mmss = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-  const joinText = !h.auto_join ? 'Tablets joining by themselves is switched off (Settings \u203a Pairing): pair them with the admin PIN.'
-    : left > 0 ? 'It joins by itself and becomes this car\u2019s screen (for the next ' + mmss + ').'
-    : 'Tap Add tablets first: then it joins by itself and becomes this car\u2019s screen.';
+  const left = h.join_left_s || 0;
+  const joinText = !h.auto_join ? 'Then enter the admin PIN on it.'
+    : left > 0 ? 'It connects by itself, with no PIN, and becomes this car\u2019s screen.'
+    : 'First press Add a tablet: then it connects by itself, with no PIN.';
   $('joinLine').textContent = joinText;
-  $('joinFirst').textContent = h.auto_join && left > 0 ? '(for the next ' + mmss + ')' : '(tap Add tablets below first)';
+  $('joinFirst').textContent = h.auto_join && left > 0 ? '' : '(press Add a tablet below first)';
   $('join').hidden = !h.registered;
-  $('joinGo').hidden = !h.auto_join;
-  $('joinGo').textContent = left > 0 ? 'Add tablets: 15 more minutes' : 'Add tablets for 15 minutes';
+  $('joinGo').hidden = !h.auto_join || left > 0;      // already taking new tablets: nothing to press
   $('appsWait').hidden = !!(h.apps_ready);
   $('main').hidden = !h.pin_set;
   $('status').hidden = false;
@@ -308,7 +307,7 @@ function render() {
   $('setupcode').textContent = h.setup_code ? h.setup_code.replace(/(\d{3})(\d{3})/, '$1 $2') : '…';
   $('next').textContent = (h.setup_done ? '' : 'Next: finish setting up this car from the dash or trip tablet (menu › Set up the controller). ')
     + 'Your browser warns the first time (this controller makes its own certificate): continue, then enter the admin PIN. '
-    + h.paired + ' device' + (h.paired === 1 ? '' : 's') + ' paired.';
+    + h.paired_here + ' connected now, ' + h.paired + ' paired in all.';
   $('key').textContent = h.key ? 'This controller\u2019s key: ' + h.key : '';
   // managed from the RallyDash account site (2.8.0)
   const rm = h.remote || {};

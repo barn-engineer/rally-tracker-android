@@ -3,6 +3,7 @@
 build/
 */build/
 devtest/out/
+apks-*/
 local.properties
 .idea/
 *.iml

@@ -462,7 +462,7 @@ public final class CamEngine {
             streaming = true;
             streamingTo = target;
             state = "connecting";
-            message = "Connecting to " + host(target);
+            message = "Connecting to the video server";
         }
         // record, a new file every segment_min minutes, oldest files deleted to keep space free
         boolean rec = wantRec && !notSubscribed;           // not without the car's camera subscription

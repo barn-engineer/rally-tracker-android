@@ -32,6 +32,10 @@ public final class Http extends Thread {
         public boolean secure;
         /** Who it is, once let in: "local" (this phone), or a paired device's type (dash, trip, camera, browser). */
         public String who;
+        /** The paired device itself (null for this phone): a live screen keeps its "last seen" up to date (2.18.1). */
+        Pairing.Device device;
+        /** 2.18.1: from the account site, with RallyDash's own admin signed in: it's shown the server addresses. */
+        boolean admin;
 
         /** From this device itself (the app's own screens), not another device on the Wi-Fi. */
         public boolean local() { return remote != null && remote.isLoopbackAddress(); }

@@ -34,17 +34,28 @@ public final class Pairing {
     /** A device allowed in. */
     public static final class Device {
         public String id, name, type, hash, ip;
-        public long created, seen;
+        /** 2.18.1: which tablet it is (deviceTag), so pairing it again replaces its old entry; null when not known. */
+        public String device;
+        public long created;
+        public volatile long seen;
         /** Joined by itself, without the admin PIN (2.16.0): it can't reset the PIN. */
         public boolean auto;
 
         Map<String, Object> toMap(boolean withHash) {
             Map<String, Object> m = Json.obj("id", id, "name", name, "type", type, "created", created, "seen", seen, "ip", ip);
             if (auto) m.put("auto", true);
-            if (withHash) m.put("hash", hash);
+            if (withHash) {
+                m.put("hash", hash);
+                if (device != null) m.put("device", device);
+            } else m.put("here", here());
             return m;
         }
+
+        /** Using the controller now: every page and app asks it something, or is sent something, more often than this. */
+        boolean here() { return Math.abs(System.currentTimeMillis() - seen) < HERE_MS; }
     }
+
+    static final long HERE_MS = 60_000;
 
     /** This device itself (its own screens, on 127.0.0.1): always allowed. */
     public static final Device LOCAL = new Device();
@@ -55,7 +66,7 @@ public final class Pairing {
     }
 
     private static final class Request {
-        String id, code, name, type, ip, token, state = "waiting";
+        String id, code, name, type, ip, device, token, state = "waiting";
         double t;
     }
 
@@ -73,6 +84,10 @@ public final class Pairing {
     // ------------------------------------------------------------------ asking
     /** A device asks to pair: returns {id, code}. The same device (address and type) asking again replaces its earlier request. */
     public synchronized Map<String, Object> request(String name, String type, String ip) {
+        return request(name, type, ip, null);
+    }
+
+    public synchronized Map<String, Object> request(String name, String type, String ip, String device) {
         if (!TYPES.contains(type)) throw new IllegalArgumentException("unknown device type " + type);
         expire();
         for (Iterator<Request> it = pending.values().iterator(); it.hasNext(); ) {
@@ -86,6 +101,7 @@ public final class Pairing {
         r.name = clean(name, defaultName(type));
         r.type = type;
         r.ip = ip;
+        r.device = device;
         r.t = Mono.now();
         pending.put(r.id, r);
         Log.i("pairing: " + r.name + " (" + type + ", " + ip + ") asks to pair, code " + r.code);
@@ -118,10 +134,12 @@ public final class Pairing {
         d.name = r.name;
         d.type = r.type;
         d.ip = r.ip;
+        d.device = r.device;
         d.created = System.currentTimeMillis();
         d.seen = d.created;
         r.token = random(32);
         d.hash = hash(r.token);
+        replaceOld(d);
         devices.add(d);
         r.state = "approved";
         r.t = Mono.now();
@@ -132,15 +150,33 @@ public final class Pairing {
 
     /** Paired straight away (the admin PIN was given): returns the device's key. */
     public synchronized String add(String name, String type, String ip) {
-        return add(name, type, ip, false);
+        return add(name, type, ip, false, null);
+    }
+
+    public synchronized String add(String name, String type, String ip, String device) {
+        return add(name, type, ip, false, device);
     }
 
     /** Joined by itself (a RallyDash tablet app while the controller's add-tablets window is open): its key. */
     public synchronized String addAuto(String name, String type, String ip) {
-        return add(name, type, ip, true);
+        return add(name, type, ip, true, null);
     }
 
-    private String add(String name, String type, String ip, boolean auto) {
+    public synchronized String addAuto(String name, String type, String ip, String device) {
+        return add(name, type, ip, true, device);
+    }
+
+    /** The same app on the same tablet, paired again (reinstalled, say): its old key is no use to anyone, so it goes. */
+    private void replaceOld(Device d) {
+        if (d.device != null) devices.removeIf(x -> d.device.equals(x.device) && d.type.equals(x.type));
+    }
+
+    /** 2.18.1: a tablet's own number, as the apps send it: made from Android's, which stays out of it. */
+    public static String deviceTag(String androidId) {
+        return androidId == null || androidId.isEmpty() ? null : hash("rallydash " + androidId).substring(0, 16);
+    }
+
+    private String add(String name, String type, String ip, boolean auto, String device) {
         if (!TYPES.contains(type)) throw new IllegalArgumentException("unknown device type " + type);
         Device d = new Device();
         d.auto = auto;
@@ -148,10 +184,12 @@ public final class Pairing {
         d.name = clean(name, defaultName(type));
         d.type = type;
         d.ip = ip;
+        d.device = device;
         d.created = System.currentTimeMillis();
         d.seen = d.created;
         String token = random(32);
         d.hash = hash(token);
+        replaceOld(d);
         devices.add(d);
         save();
         Log.i("pairing: " + d.name + " (" + type + ") " + (auto ? "joined by itself" : "paired"));
@@ -205,6 +243,21 @@ public final class Pairing {
         boolean r = devices.removeIf(d -> d.id.equals(id));
         if (r) save();
         return r;
+    }
+
+    /** 2.18.1: removes every device that isn't connected now; how many went. */
+    public synchronized int removeAway() {
+        int n = devices.size();
+        devices.removeIf(d -> !d.here());
+        if (devices.size() != n) save();
+        return n - devices.size();
+    }
+
+    /** How many paired devices are using the controller now. */
+    public synchronized int here() {
+        int n = 0;
+        for (Device d : devices) if (d.here()) n++;
+        return n;
     }
 
     public synchronized boolean rename(String id, String name) {
@@ -272,6 +325,7 @@ public final class Pairing {
                 d.type = Json.str(x, "type", "browser");
                 d.hash = Json.str(x, "hash", "");
                 d.ip = Json.str(x, "ip", null);
+                d.device = Json.str(x, "device", null);
                 d.created = x.get("created") instanceof Number ? ((Number) x.get("created")).longValue() : 0;
                 d.seen = x.get("seen") instanceof Number ? ((Number) x.get("seen")).longValue() : 0;
                 d.auto = Boolean.TRUE.equals(x.get("auto"));
