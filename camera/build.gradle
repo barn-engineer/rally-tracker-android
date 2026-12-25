@@ -12,8 +12,8 @@ android {
         applicationId 'uk.co.rallytracker.dash.camera'
         minSdk 26              // Android 8.0
         targetSdk 35
-        versionCode 66
-        versionName '2.18.1'
+        versionCode 67
+        versionName '2.19.0'
     }
 
     buildTypes {

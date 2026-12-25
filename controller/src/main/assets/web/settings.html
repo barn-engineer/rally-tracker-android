@@ -99,6 +99,7 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
   <h1>RallyDash</h1><span class="pill" id="rolepill" hidden></span><span class="muted" id="ver"></span>
   <nav><a href="/dashboard">Dashboard</a><a id="triplink" href="#">Trip meter</a><a href="/logs">Logs</a><a href="/design">Dash design</a><a href="/setup">Set up / restore</a></nav>
 </header>
+<p id="stale" role="status" hidden style="border:2px solid var(--bad);padding:8px 12px;margin:10px 0"></p>
 
 <section class="cards">
 
@@ -633,12 +634,26 @@ $('addtabs').onclick = async ev => {
   pairSig = ''; pairLoad();
 };
 
+let readAt = 0;
+const openedAt = Date.now();
 async function refresh() {
   let s;
-  try { s = await (await fetch('api/status')).json(); } catch (_) { return; }
+  try {
+    const r = await fetch('api/status');
+    if (!r.ok) throw new Error('no answer');
+    s = await r.json();
+  } catch (_) {
+    // what's shown stays, and says how old it is
+    $('stale').hidden = !S && Date.now() - openedAt < 8000;
+    $('stale').textContent = S ? 'No answer from the controller: trying again. These are its settings at ' + new Date(readAt).toTimeString().slice(0, 8) + '.'
+      : 'No answer from the controller yet: trying again\u2026';
+    return;
+  }
+  readAt = Date.now();
+  $('stale').hidden = true;
   S = s;
   document.documentElement.classList.toggle('diag', !!s.diagnostics);     // 2.18.1: RallyDash's admin sees the server addresses
-  pairLoad();
+  await pairLoad();
   if (s.setup_needed && !/[?&]nosetup/.test(location.search)) { location.replace('/setup'); return; }
   document.documentElement.dataset.theme = s.settings.theme;
   $('ver').textContent = (s.settings.vehicle_name ? s.settings.vehicle_name + ' · ' : '') + 'version ' + s.version;
@@ -695,7 +710,7 @@ async function refresh() {
   const aw = !a.enabled ? ['warn', 'Off'] : a.state === 'connected' ? ['ok', 'Connected'] : ['bad', a.state.replace('_', ' ')];
   card('aws', aw[0], aw[1], a.state === 'connected' || !a.enabled ? '' : a.message);
   dl('d-aws', [['Server (admin)', a.host], ['Client ID (admin)', a.client_id], ['Waiting to send', a.queue], ['Sent', a.sent],
-    ['Registered', a.certs ? 'yes' : 'no']]);
+    ['Registered', a.certs ? 'yes' : 'no'], ['Connections lost', a.drops ? a.drops + ' since starting; the last at ' + a.last_drop : null]]);
 
   // live video (2.9.0): RallyDash's address for this car, or one set here; the camera phone takes it from here
   const vi = s.video || {};
@@ -827,10 +842,17 @@ async function logs() {
   } catch (_) {}
 }
 
-devices().then(refresh);
-logs();
-setInterval(refresh, 1000);
-setInterval(logs, 2000);
+// 2.19.0: each asks again only once it has been answered. From the website every question goes to the car and back over
+// its mobile internet, so less often, and not while the page is out of sight: asking without waiting swamped it.
+const FAR = !!window.RD_GO;
+async function keep(ask, everyMs) {
+  for (;;) {
+    if (!document.hidden) await ask();
+    await new Promise(r => setTimeout(r, everyMs));
+  }
+}
+devices().then(() => keep(refresh, FAR ? 4000 : 1000));
+keep(logs, FAR ? 8000 : 2000);
 
 // ------------------------------------------------------------ the dashboard's gauges
 const gIn = () => document.querySelector('[data-key="dash_tiles"]');

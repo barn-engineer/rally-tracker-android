@@ -31,7 +31,10 @@ public final class Mqtt {
     private int nextId = 1;
     private volatile boolean connected;
     private volatile String closeReason = "";
-    private volatile double lastSendT;
+    private volatile double lastSendT, lastHeardT;
+    private double pingT = -1;               // a ping sent and not answered yet
+    /** 2.19.0: how long to wait for any sign of life after a ping. */
+    public static double PING_WAIT_S = 20;
     /** Messages from the broker on the topics subscribed to (2.8.0: the account site's requests). */
     public interface Incoming { void message(String topic, byte[] payload); }
     private volatile Incoming incoming;
@@ -87,7 +90,8 @@ public final class Mqtt {
             out = o;
             connected = true;
             closeReason = "";
-            lastSendT = Mono.now();
+            lastSendT = lastHeardT = Mono.now();
+            pingT = -1;
             synchronized (acked) { acked.clear(); }
             reader = new Thread(() -> readLoop(in), "mqtt-read");
             reader.setDaemon(true);
@@ -172,10 +176,22 @@ public final class Mqtt {
         }
     }
 
-    /** A PINGREQ if nothing has been sent for half the keepalive. */
+    /**
+     * A PINGREQ if nothing has been sent, or nothing heard, for half the keepalive; and if a ping isn't answered, the
+     * connection is dead and is dropped (2.19.0). A phone that changes network, or whose mobile network forgets the
+     * connection, isn't told: it went on believing it was connected, for minutes, while the website got no answers.
+     */
     public void keepAlive() throws IOException {
-        if (connected && Mono.now() - lastSendT > keepaliveS / 2.0) {
+        if (!connected) return;
+        double now = Mono.now();
+        if (pingT >= 0 && lastHeardT >= pingT) pingT = -1;
+        if (pingT >= 0 && now - pingT > PING_WAIT_S) {
+            lost("no answer to a ping");
+            throw new IOException("no answer to a ping");
+        }
+        if (pingT < 0 && Math.max(now - lastSendT, now - lastHeardT) > keepaliveS / 2.0) {
             synchronized (this) { write(new byte[]{(byte) 0xC0, 0}); }
+            pingT = now;
         }
     }
 
@@ -207,6 +223,7 @@ public final class Mqtt {
                 if (type < 0) throw new EOFException("the broker closed the connection");
                 int len = readLen(in);
                 byte[] body = readN(in, len);
+                lastHeardT = Mono.now();
                 if ((type & 0xF0) == 0x40 && len >= 2) {          // PUBACK
                     int id = ((body[0] & 0xFF) << 8) | (body[1] & 0xFF);
                     synchronized (acked) {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.19.0
+
+- **Set-up: press any step in the bar at the top** (*1 Car*, *2 Engine data*...) to go straight to it, as well as Back
+  and Next. If you've changed something without pressing its *Use* button, it asks before leaving it.
+- **The website reaches the controller more reliably.** It was intermittent for two reasons, both fixed:
+  - The Settings page asked the car for everything every second, without waiting for the last answer. From the website
+    that swamped the car's mobile internet. It now waits for each answer, and asks less often from the website.
+  - When the phone's mobile connection died quietly, the controller could go on believing it was connected for minutes.
+    It now checks, and reconnects within about half a minute.
+- **When the controller doesn't answer, the page says so**, and how old the settings shown are, and keeps trying. The
+  Set-up page waits for its first answer rather than coming up blank.
+- **While the car is off, the website shows its settings** as last saved to AWS (RallyDash Cloud 1.46.0).
+- Settings › Online tracking says how many times the connection has been lost, and why the last time.
+
+To deploy: publish the apps, and RallyDash Cloud 1.46.0.
+
 ## 2.18.1
 
 - **Settings › Pairing shows what's connected now.** It used to say *10 paired*, which looked like ten devices connected.

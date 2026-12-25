@@ -76,6 +76,9 @@ public final class Tracker {
     private volatile String lastMessage;
     private volatile double lastMsgT = -1e9;
     private volatile long made;
+    /** 2.19.0: connections lost since starting, and why the last one was. */
+    private volatile int drops;
+    private volatile String lastDrop;
     private Sender sender;
     private volatile Peaks peaks;
     private volatile Peaks live;
@@ -308,7 +311,7 @@ public final class Tracker {
                 "positions", where,
                 "host", c.awsHost, "client_id", c.effectiveClientId(), "topic", c.topic,
                 "queue", outbox.size(), "dropped", outbox.dropped(), "made", made,
-                "sent", s == null ? 0 : s.sent, "last_message", lastMessage,
+                "drops", drops, "last_drop", lastDrop, "sent", s == null ? 0 : s.sent, "last_message", lastMessage,
                 "certs", Certs.present(certDir));
     }
 
@@ -377,9 +380,9 @@ public final class Tracker {
                 try {
                     while (!stopping && !restart && m.connected()) {
                         outbox.flushEvery(5);
+                        m.keepAlive();
                         List<Object[]> batch = outbox.peek(c.batch);
                         if (batch.isEmpty()) {
-                            m.keepAlive();
                             outbox.waitFor(500);
                             continue;
                         }
@@ -391,7 +394,10 @@ public final class Tracker {
                         outbox.ack((Long) batch.get(batch.size() - 1)[1], batch.size());
                         sent += batch.size();
                     }
+                    if (!stopping && !restart) throw new IOException(m.closeReason());
                 } catch (IOException e) {
+                    drops++;
+                    lastDrop = new java.text.SimpleDateFormat("HH:mm:ss", Locale.UK).format(new java.util.Date()) + ": " + e.getMessage();
                     set("offline", "Connection lost: " + e.getMessage() + " (queued: " + outbox.size() + ")");
                 } finally {
                     if (liveConn == m) { liveConn = null; liveThing = ""; }

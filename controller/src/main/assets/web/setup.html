@@ -20,9 +20,9 @@ header a { margin-left: auto; }
 a { color: var(--ink); font-weight: 600; }
 .muted { color: var(--muted); }
 .steps { display: flex; gap: 6px; margin: 12px 0 4px; flex-wrap: wrap; }
-.steps span { padding: 0 10px; border: 2px solid var(--rule); color: var(--muted); font-size: 16px; }
-.steps span.on { border-color: var(--ink); color: var(--bg); background: var(--ink); font-weight: 600; }
-.steps span.done { border-color: var(--ink); color: var(--ink); }
+.steps button { min-height: 44px; padding: 0 12px; border: 2px solid var(--rule); color: var(--muted); font-size: 16px; }
+.steps button.on { border-color: var(--ink); color: var(--bg); background: var(--ink); font-weight: 600; }
+.steps button.done { border-color: var(--ink); color: var(--ink); }
 button, input, select { font: inherit; color: var(--ink); background: var(--bg); }
 button { border: 2px solid var(--rule); padding: 6px 18px; cursor: pointer; min-height: 48px; }
 button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
@@ -49,7 +49,7 @@ section[hidden] { display: none; }
 <div class="wrap">
 <header><h1>Set up RallyDash</h1><span class="muted" id="ver"></span><a href="#" id="skip">Skip: set it up later</a>
   <a href="#" id="apphome" hidden>Back to the dashboard</a></header>
-<div class="steps" id="steps"></div>
+<nav class="steps" id="steps" aria-label="Set-up steps"></nav>
 
 <!-- 1 -->
 <section data-step="car">
@@ -164,20 +164,54 @@ async function post(path, body, text) {
   }
   return { ok: false, message: 'Wrong PIN' };
 }
-async function status() { try { S = await (await fetch('api/status')).json(); } catch (_) {} return S; }
-const set = async body => { const j = await post('api/settings', body); if (!j.ok) msg(j.message, true); await status(); return j.ok; };
+// from the website each question goes to the car and back over its mobile internet: ask less often (2.19.0)
+const EVERY = window.RD_GO ? 4000 : 1000;
+async function status() {
+  for (;;) {
+    try {
+      const r = await fetch('api/status');
+      if (r.ok) { S = await r.json(); return S; }
+    } catch (_) {}
+    if (S) return S;                            // the last answer will do
+    msg('No answer from the controller yet: trying again\u2026', true);        // nothing to show without one
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+let unsaved = false;                            // something chosen in this step, but its button not pressed
+const set = async body => { const j = await post('api/settings', body); if (!j.ok) msg(j.message, true); else unsaved = false; await status(); return j.ok; };
+document.querySelectorAll('section[data-step="engine"], section[data-step="gps"], section[data-step="extras"]').forEach(s => {
+  for (const e of ['input', 'change']) s.addEventListener(e, () => { unsaved = true; });
+});
+/** To another step, from the bar at the top or Back and Next. */
+function go(k) {
+  if (unsaved && !confirm('What you changed here isn\u2019t saved yet. Leave it as it was?')) return;
+  show(k);
+}
+/** Asks every so often while its step is showing, and only once the last question is answered. */
+function live(name, ask) {
+  let busy = false;
+  const t = setInterval(async () => {
+    if (STEPS[step] !== name) return clearInterval(t);
+    if (busy || document.hidden) return;
+    busy = true;
+    try { await ask(); } finally { busy = false; }
+  }, EVERY);
+  return t;
+}
 
 function show(i) {
   step = Math.max(0, Math.min(STEPS.length - 1, i));
   document.querySelectorAll('section[data-step]').forEach(s => { s.hidden = s.dataset.step !== STEPS[step]; });
-  $('steps').innerHTML = NAMES.map((n, k) => '<span class="' + (k === step ? 'on' : k < step ? 'done' : '') + '">' + (k + 1) + ' ' + n + '</span>').join('');
+  $('steps').innerHTML = NAMES.map((n, k) => '<button type="button" class="' + (k === step ? 'on' : k < step ? 'done' : '') + '"' + (k === step ? ' aria-current="step"' : '') + '>' + (k + 1) + ' ' + n + '</button>').join('');
+  $('steps').querySelectorAll('button').forEach((b, k) => { b.onclick = () => { if (k !== step) go(k); }; });
   $('back').hidden = step === 0; $('next').hidden = step === STEPS.length - 1;
   msg('');
+  unsaved = false;
   ({ car: drawCar, engine: drawEngine, gps: drawGps, dash: drawDash, extras: drawExtras, done: drawDone })[STEPS[step]]();
   window.scrollTo(0, 0);
 }
-$('back').onclick = () => show(step - 1);
-$('next').onclick = () => show(step + 1);
+$('back').onclick = () => go(step - 1);
+$('next').onclick = () => go(step + 1);
 $('skip').onclick = async ev => {
   ev.preventDefault();
   if (!confirm('Skip the setup? Everything can be set on the Settings page instead.')) return;
@@ -286,7 +320,7 @@ async function drawEngine() {
   choices($('linkChoices'), 'link', LINKS, linkPick, v => { linkPick = v; drawDev(); });
   drawDev();
   clearInterval(linkTimer);
-  linkTimer = setInterval(() => { if (STEPS[step] !== 'engine') return clearInterval(linkTimer); liveLink(); }, 1000);
+  linkTimer = live('engine', liveLink);
 }
 function drawDev() {
   const c = S.settings, box = $('devBox'), sel = $('dev');
@@ -341,7 +375,7 @@ async function drawGps() {
   choices($('gpsChoices'), 'gps', GPSES, gpsPick, v => { gpsPick = v; drawGpsDev(); });
   drawGpsDev();
   clearInterval(gpsTimer);
-  gpsTimer = setInterval(() => { if (STEPS[step] !== 'gps') return clearInterval(gpsTimer); liveGps(); }, 1000);
+  gpsTimer = live('gps', liveGps);
 }
 function drawGpsDev() {
   const bt = gpsPick === 'bluetooth', usb = gpsPick === 'usb', c = S.settings;

@@ -108,6 +108,7 @@ public final class Tests {
         cameraUpdate();
         recSwitch();
         whoIsHere();
+        deadConnection();
         adminOnly();
         camUpload();
         tripTools();
@@ -1981,6 +1982,46 @@ public final class Tests {
         Engine e = new Engine(new DesktopPlatform(dir, dir));
         e.start();
         return e;
+    }
+
+    /** 2.19.0: a connection that has died without a word (the mobile network forgot it) is noticed, not believed in. */
+    static void deadConnection() throws Exception {
+        double was = Mqtt.PING_WAIT_S;
+        Mqtt.PING_WAIT_S = 0.6;
+        try (java.net.ServerSocket ss = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+            final boolean[] answers = {true};
+            final java.util.concurrent.atomic.AtomicInteger pings = new java.util.concurrent.atomic.AtomicInteger();
+            Thread b = new Thread(() -> {
+                try (java.net.Socket s = ss.accept()) {
+                    java.io.InputStream in = s.getInputStream();
+                    in.read();
+                    int n = in.read();
+                    for (int i = 0; i < n; i++) in.read();
+                    s.getOutputStream().write(new byte[]{0x20, 2, 0, 0});
+                    for (int c; (c = in.read()) >= 0; ) {
+                        if (c != 0xC0) continue;
+                        in.read();
+                        pings.incrementAndGet();
+                        if (answers[0]) s.getOutputStream().write(new byte[]{(byte) 0xD0, 0});
+                    }
+                } catch (IOException ignored) { }
+            });
+            b.setDaemon(true);
+            b.start();
+            Mqtt m = new Mqtt("127.0.0.1", ss.getLocalPort(), "t", 1, null);
+            m.connect(3000);
+            for (int i = 0; i < 20; i++) { m.keepAlive(); Thread.sleep(100); }
+            check(m.connected() && pings.get() >= 2, "dead connection: a quiet one that answers is kept (" + pings.get() + " pings)");
+            answers[0] = false;
+            String why = null;
+            for (int i = 0; i < 30 && why == null; i++) {
+                try { m.keepAlive(); } catch (IOException e) { why = e.getMessage(); }
+                Thread.sleep(100);
+            }
+            check("no answer to a ping".equals(why) && !m.connected(), "dead connection: one that doesn't is dropped: " + why);
+        } finally {
+            Mqtt.PING_WAIT_S = was;
+        }
     }
 
     /** 2.18.1: a tablet paired again takes its old place, and the list says who is connected now. */
