@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB serial adapters (vendor ids, decimal): FTDI, Silicon Labs CP210x, WCH CH340, Prolific PL2303, Arduino -->
+<resources>
+    <usb-device vendor-id="1027" />
+    <usb-device vendor-id="4292" />
+    <usb-device vendor-id="6790" />
+    <usb-device vendor-id="1659" />
+    <usb-device vendor-id="9025" />
+    <usb-device vendor-id="5824" />
+
+</resources>

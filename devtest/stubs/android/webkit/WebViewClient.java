@@ -1,0 +1,1 @@
+package android.webkit; public class WebViewClient { public void onReceivedSslError(WebView v, SslErrorHandler h, android.net.http.SslError e){} public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return false;} public void onPageFinished(WebView v, String u){} public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e){} }

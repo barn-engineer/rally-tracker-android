@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a video camera in the dash's amber, with a red record dot -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFB21A" android:strokeWidth="5" android:strokeLineJoin="round"
+        android:pathData="M30,40 L64,40 Q68,40 68,44 L68,64 Q68,68 64,68 L30,68 Q26,68 26,64 L26,44 Q26,40 30,40 Z" />
+    <path android:strokeColor="#FFB21A" android:strokeWidth="5" android:strokeLineJoin="round"
+        android:pathData="M68,50 L82,42 L82,66 L68,58 Z" />
+    <path android:fillColor="#FF5A4E" android:pathData="M38,54 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+</vector>

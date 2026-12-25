@@ -1,0 +1,1 @@
+package android.app.role; public final class RoleManager { public static final String ROLE_HOME="android.app.role.HOME"; public boolean isRoleAvailable(String r){return false;} public boolean isRoleHeld(String r){return false;} public android.content.Intent createRequestRoleIntent(String r){return null;} }

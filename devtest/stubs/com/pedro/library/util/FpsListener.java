@@ -1,0 +1,1 @@
+package com.pedro.library.util; public class FpsListener { public interface Callback { void onFps(int fps); } }

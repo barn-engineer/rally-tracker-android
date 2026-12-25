@@ -1,0 +1,1 @@
+package android.os; public final class PowerManager { public static final int PARTIAL_WAKE_LOCK=1; public int getCurrentThermalStatus(){return 0;} public WakeLock newWakeLock(int f, String t){return null;} public final class WakeLock { public void acquire(){} public void release(){} public boolean isHeld(){return false;} } }

@@ -1,0 +1,2 @@
+package com.pedro.library.view; public final class GlStreamInterface { public void setFilter(com.pedro.encoder.input.gl.render.filters.BaseFilterRender f){}
+ public void takePhoto(TakePhotoCallback c){} }

@@ -1,0 +1,1 @@
+package android.widget; public class ArrayAdapter<T> implements ListAdapter { public ArrayAdapter(android.content.Context c, int res, T[] items){} public android.view.View getView(int pos, android.view.View cv, android.view.ViewGroup parent){return null;} }

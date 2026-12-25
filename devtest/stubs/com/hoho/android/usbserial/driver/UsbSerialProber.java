@@ -1,0 +1,1 @@
+package com.hoho.android.usbserial.driver; public class UsbSerialProber { public static UsbSerialProber getDefaultProber(){return null;} public java.util.List<UsbSerialDriver> findAllDrivers(android.hardware.usb.UsbManager m){return null;} }

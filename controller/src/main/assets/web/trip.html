@@ -1,0 +1,1093 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>RallyDash trip meter</title>
+<style>
+@font-face { font-family: "Seg"; src: url(fonts/DSEG7Classic-Bold.woff2) format("woff2"); font-weight: 700; font-display: block; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+
+/* Day: a reflective LCD, readable in sun. Night: amber on black, kind to night vision (as the car's dashboard). */
+:root {
+  --bg: #C3CBB8; --panel: #B6BFAA; --ink: #161C14; --ghost: #ADB6A2; --muted: #4A5545; --rule: #97A08D;
+  --key: #DDE3D3; --key-ink: #161C14; --key-edge: #8E977F; --hot: #A3201A; --hot-ink: #F3EADB; --good: #1D7A33;
+  --warn: #8A5A00; color-scheme: light;
+}
+:root[data-theme="night"] {
+  --bg: #000000; --panel: #0B0802; --ink: #FFB21A; --ghost: #221704; --muted: #A47318; --rule: #3A2909;
+  --key: #1A1305; --key-ink: #FFB21A; --key-edge: #4A3510; --hot: #D0281E; --hot-ink: #000000; --good: #3FC65F;
+  --warn: #FFB21A; color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 500 18px/1.2 "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  letter-spacing: .02em; user-select: none; -webkit-user-select: none; touch-action: manipulation;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+button { font: inherit; color: inherit; }
+
+.app { display: grid; gap: 8px; padding: 8px; min-height: 100%; grid-template-columns: 1fr;
+  grid-template-areas: "top" "inter" "keys" "stage" "strip"; align-content: start; }
+@media (orientation: landscape) and (min-width: 700px) {
+  /* everything on one screen: the intermediate and its keys left, the stage right, the rest along the bottom */
+  .app { grid-template-columns: 1.15fr 1fr; grid-template-areas: "top top" "inter stage" "keys stage" "strip strip";
+    height: 100%; grid-template-rows: auto minmax(0, 1fr) auto auto; }
+}
+
+/* top strip: clock, GPS, settings */
+.top { grid-area: top; display: flex; align-items: center; gap: 10px; }
+.clock { font: 700 min(8.5vw, 34px)/1 "Seg", monospace; position: relative; }
+.clock .ghost { position: absolute; inset: 0; color: var(--ghost); }
+.clock .val { position: relative; }
+.src { font-size: 14px; color: var(--muted); text-transform: uppercase; align-self: flex-end; }
+.src.pi { color: var(--hot); font-weight: 600; }
+.spacer { flex: 1; }
+.pill { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 2px solid var(--rule);
+  border-radius: 999px; font-size: 16px; text-transform: uppercase; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--hot); }
+.pill.ok .dot { background: var(--good); }
+.icon { min-width: 48px; min-height: 44px; border: 2px solid var(--key-edge); background: var(--key); border-radius: 10px;
+  font-size: 18px; font-weight: 600; text-transform: uppercase; padding: 0 12px; }
+a.icon { display: inline-flex; align-items: center; justify-content: center; color: var(--key-ink); text-decoration: none; }
+a.icon[hidden] { display: none; }
+
+.panel { background: var(--panel); border: 2px solid var(--rule); border-radius: 12px; padding: 10px 12px; }
+.lbl { font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; display: flex; gap: 8px;
+  align-items: baseline; }
+.lbl b { color: var(--ink); font-weight: 600; }
+.seg { font-family: "Seg", monospace; font-weight: 700; position: relative; white-space: nowrap; text-align: right;
+  overflow: hidden; }
+.seg .ghost { position: absolute; right: 0; top: 0; color: var(--ghost); }
+.seg .val { position: relative; }
+
+/* intermediate: the big number */
+.inter { grid-area: inter; display: flex; flex-direction: column; }
+.inter .seg { font-size: min(25vw, 150px); line-height: 1.05; margin-top: 4px; }
+@media (orientation: landscape) and (min-width: 700px) {
+  /* as big as the space left allows: the panel is a size container, so the digits never get cut off */
+  .inter { justify-content: space-between; container-type: size; min-height: 0; overflow: hidden; }
+  .inter .seg { font-size: min(12vw, 30vh); font-size: min(12vw, 30vh, calc(100cqh - 58px)); }
+}
+.inter .unit { font-size: 20px; line-height: 1; color: var(--muted); text-align: right; text-transform: uppercase; }
+.badge { padding: 1px 8px; border-radius: 6px; font-weight: 600; font-size: 15px; }
+.badge.frozen { background: var(--ink); color: var(--bg); }
+.badge.down { background: var(--hot); color: var(--hot-ink); }
+.live { font-size: 18px; color: var(--muted); text-align: right; min-height: 22px; }
+.inter.past .seg .val { color: var(--hot); }
+
+/* keys: zero is the biggest thing on the screen */
+.keys { grid-area: keys; display: grid; gap: 8px; grid-template-columns: 1fr 2fr 1fr; grid-auto-rows: 64px; }
+.key { border: 2px solid var(--key-edge); background: var(--key); color: var(--key-ink); border-radius: 12px;
+  font-size: 22px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.key:active, .icon:active { transform: translateY(1px); filter: brightness(1.25); }
+.key[disabled] { opacity: .35; }
+@media (orientation: landscape) and (min-width: 700px) { .keys { grid-auto-rows: min(64px, 11.5vh); } }
+.key.zero { grid-row: span 2; font-size: 40px; background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.key.on { background: var(--ink); color: var(--bg); }
+
+/* 2.13.0: regularity lights (slow ◀ green ▶ fast), the Function display, the Tools screen */
+.reg { display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.reg[hidden] { display: none; }
+.leds { display: flex; gap: 6px; }
+.leds i { width: min(5.5vw, 34px); height: min(5.5vw, 34px); border-radius: 50%; border: 2px solid var(--rule); opacity: .18; }
+.leds i.on { opacity: 1; }
+.leds i.g { background: #19c37d; } .leds i.y { background: #ffc21a; } .leds i.r { background: #ff3b30; }
+.regerr { font-size: min(7vw, 34px); font-weight: 700; font-variant-numeric: tabular-nums; }
+.regsub { font-size: 15px; opacity: .8; }
+.fnp { cursor: pointer; user-select: none; }
+.fnp .lbl::after { content: ' ▸'; opacity: .6; }
+#tools .tsec { border-top: 2px solid var(--rule); padding: 10px 0 4px; }
+#tools .tsec h3 { margin: 0 0 6px; font-size: 18px; display: flex; gap: 10px; align-items: baseline; }
+#tools .tbig { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#tools .trow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+#tools .trow .key { min-height: 52px; flex: 1 1 120px; }
+#tools .key.on { background: var(--ink); color: var(--bg); }
+#tools table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 17px; }
+#tools th, #tools td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--rule); }
+#tools th:first-child, #tools td:first-child { text-align: left; }
+.strip { grid-area: strip; display: grid; grid-template-columns: 1fr 1fr 1fr 2.2fr; gap: 8px; }
+.strip .panel { padding: 5px 10px; min-width: 0; }
+.strip .seg { font-size: min(7vw, 28px); }
+@media (orientation: portrait), (max-width: 699px) { .strip { grid-template-columns: repeat(3, 1fr); } .strip .tc { grid-column: 1 / -1; } }
+
+/* the stage: which one, its time, against the bogey */
+.stage { grid-area: stage; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.shead { display: flex; align-items: center; gap: 8px; }
+.pick { flex: 1; min-width: 0; text-align: left; font-size: 22px; text-transform: none; letter-spacing: .02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick small { color: var(--muted); font-size: 16px; margin-left: 6px; }
+.sstate { font-size: 17px; font-weight: 600; text-transform: uppercase; padding: 2px 8px; border-radius: 6px; }
+.sstate.armed { background: var(--good); color: #fff; animation: pulse 1s steps(2) infinite; }
+.sstate.running { background: var(--ink); color: var(--bg); }
+@keyframes pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .sstate.armed { animation: none; } }
+.stage .big { font-size: min(15vw, 72px); }
+@media (orientation: landscape) and (min-width: 700px) { .stage .big { font-size: min(8.5vw, 17vh); } }
+.sgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sgrid .cell { border-top: 2px solid var(--rule); padding-top: 4px; min-width: 0; }
+.sgrid .seg { font-size: min(7.5vw, 34px); }
+@media (orientation: landscape) and (min-width: 700px) { .sgrid .seg { font-size: min(3.6vw, 7.5vh); } }
+.cell.past .seg .val, .cell.slow .seg .val { color: var(--hot); }
+.cell.quick .seg .val { color: var(--good); }
+.stage .row { margin-top: auto; }
+.stage .row .key { padding: 0 4px; font-size: min(5vw, 22px); white-space: nowrap; }
+.tc { grid-area: auto; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; }
+.tc .lbl { grid-column: 1 / -1; }
+.tc .seg { font-size: min(7vw, 28px); }
+.tc .tcbtns { display: flex; gap: 6px; }
+.tc .tcbtns .key { min-height: 40px; font-size: 17px; padding: 0 10px; }
+.tc .note { grid-column: 1 / -1; font-size: 15px; min-height: 0; }
+/* stage list */
+.slist { display: grid; gap: 6px; max-height: 46vh; overflow: auto; margin: 6px 0; }
+.slist .key { text-align: left; padding: 8px 12px; text-transform: none; font-size: 20px; display: flex; justify-content: space-between; gap: 10px; }
+.slist .key.on { background: var(--ink); color: var(--bg); }
+.slist .key small { font-size: 16px; opacity: .8; }
+table.sedit { width: 100%; border-collapse: collapse; }
+table.sedit th { text-align: left; color: var(--muted); font-size: 15px; font-weight: 600; text-transform: uppercase; }
+table.sedit td { padding: 3px 2px; }
+table.sedit input { width: 100%; font: 600 20px/1 "Barlow Condensed", sans-serif; padding: 6px 8px; background: var(--key); color: var(--ink);
+  border: 2px solid var(--key-edge); border-radius: 8px; user-select: text; -webkit-user-select: text; }
+table.sedit .x { min-height: 40px; width: 44px; padding: 0; }
+textarea { width: 100%; min-height: 90px; font: 500 18px/1.3 "Barlow Condensed", sans-serif; background: var(--key); color: var(--ink);
+  border: 2px solid var(--key-edge); border-radius: 8px; padding: 6px 8px; user-select: text; -webkit-user-select: text; }
+/* messages to rally control */
+.msgs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.msgs .key { min-height: 52px; font-size: 20px; text-transform: none; line-height: 1.1; padding: 6px 8px; }
+.msgs .key.sos { grid-column: 1 / -1; background: var(--hot); color: var(--hot-ink); border-color: var(--hot); font-size: 24px; min-height: 70px; }
+.msgs .key.ok { background: var(--good); color: #fff; border-color: var(--good); }
+.msgs .key.armed { background: var(--ink); color: var(--bg); border-color: var(--ink); outline: 3px solid var(--ink); outline-offset: 2px; }
+.crewst { font-size: 18px; min-height: 24px; }
+.icon.on { background: var(--ink); color: var(--bg); }
+#recbtn.on.live { background: var(--hot); color: #fff; border-color: var(--hot); }
+.crewst.sent { color: var(--good); } .crewst.waiting { color: var(--warn); font-weight: 600; }
+.toggle { display: flex; align-items: center; gap: 10px; font-size: 19px; margin: 8px 0; }
+.toggle input { width: 26px; height: 26px; accent-color: var(--ink); }
+.row { display: flex; gap: 8px; margin-top: 8px; }
+.row .key { flex: 1; min-height: 56px; }
+.key.go { background: var(--good); color: #fff; border-color: var(--good); }
+.key.stop { background: var(--hot); color: var(--hot-ink); border-color: var(--hot); }
+/* the finish prompt: the timer never stops by itself; the navigator presses Finish at the flying finish board */
+.sprompt { margin: 6px 0 2px; padding: 8px 12px; border: 3px solid var(--ink); font-weight: 600; font-size: 22px; line-height: 1.2; }
+.sprompt.at { background: var(--hot); color: var(--hot-ink); border-color: var(--hot); animation: pulse 1s steps(2) infinite; }
+.key.stop.ready { animation: pulse 1s steps(2) infinite; box-shadow: 0 0 0 4px var(--ink); }
+@media (prefers-reduced-motion: reduce) { .sprompt.at, .key.stop.ready { animation: none; } }
+.note { color: var(--muted); font-size: 17px; min-height: 21px; }
+.tcline { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.tcline .seg { font-size: 44px; }
+.tcstat { font-size: 22px; font-weight: 600; text-transform: uppercase; }
+.tcstat.early { color: var(--warn); }
+.tcstat.on_time { color: var(--good); }
+.tcstat.late { color: var(--hot); }
+
+/* messages, the connection banner, dialogs */
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 10px 18px; border-radius: 10px; font-size: 20px; font-weight: 600; opacity: 0; transition: opacity .2s;
+  pointer-events: none; z-index: 30; max-width: 92vw; text-align: center; }
+#toast.show { opacity: 1; }
+#offline { position: fixed; inset: 0 0 auto 0; background: var(--hot); color: var(--hot-ink); text-align: center;
+  padding: 8px; font-size: 20px; font-weight: 600; display: none; z-index: 20; }
+body.offline #offline { display: block; }
+body.offline .app { opacity: .45; }
+dialog { background: var(--bg); color: var(--ink); border: 2px solid var(--rule); border-radius: 14px; padding: 14px;
+  width: min(560px, 96vw); max-height: 92vh; }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog h2 { margin: 0 0 8px; font-size: 24px; text-transform: uppercase; letter-spacing: .06em; }
+.field { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+.field label { flex: 1 1 100%; color: var(--muted); font-size: 16px; text-transform: uppercase; }
+.field input { flex: 1; min-width: 0; font: 600 26px/1 "Barlow Condensed", sans-serif; padding: 8px 10px;
+  background: var(--key); color: var(--ink); border: 2px solid var(--key-edge); border-radius: 10px; }
+.field .key { min-height: 52px; padding: 0 16px; }
+.hold { position: relative; overflow: hidden; }
+.hold i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--hot); opacity: .5; }
+.logl { font-size: 17px; max-height: 30vh; overflow: auto; border-top: 1px solid var(--rule); margin-top: 8px; }
+.logl div { padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.small { font-size: 15px; color: var(--muted); }
+table.rkeys { width: 100%; border-collapse: collapse; }
+table.rkeys td { padding: 3px 2px; font-size: 18px; }
+table.rkeys td:first-child { width: 44%; }
+table.rkeys .key { width: 100%; min-height: 44px; padding: 0 8px; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.rkeys .key.x { width: 44px; padding: 0; }
+table.rkeys .key.none { color: var(--muted); }
+table.rkeys .key.wait { background: var(--ink); color: var(--bg); }
+.rlearn { min-height: 26px; font-size: 18px; font-weight: 600; }
+a { color: inherit; }
+</style>
+</head>
+<body>
+<div id="offline" role="alert">No connection to the Pi: the numbers are old</div>
+<main class="app">
+  <div class="top">
+    <div class="clock" aria-label="Rally time"><span class="ghost">88:88:88</span><span class="val" id="clock">--:--:--</span></div>
+    <span class="src" id="src"></span>
+    <span class="spacer"></span>
+    <span class="pill" id="gps"><span class="dot"></span><span id="gpstext">GPS</span></span>
+    <button class="icon" id="cambtn" hidden>Cam</button>
+    <button class="icon" id="recbtn" hidden>Rec</button>
+    <a class="icon" id="pnbtn" href="/pacenotes" hidden>Notes</a>
+    <button class="icon" id="toolsbtn" aria-label="Stopwatch, countdown, regularity, performance, calibration">Fn</button>
+    <button class="icon" id="msgbtn" aria-label="Message rally control">Msg</button>
+    <button class="icon" id="menu" aria-label="Settings">Set</button>
+  </div>
+
+  <section class="panel inter" id="interp" aria-label="Intermediate distance">
+    <div class="lbl">Intermediate <span id="mode"></span></div>
+    <div class="seg"><span class="ghost" id="ighost">88.88</span><span class="val" id="inter">0.00</span></div>
+    <div class="live" id="live"></div>
+    <div class="unit" id="iunit">km</div>
+    <div class="reg" id="regbar" hidden aria-live="off">
+      <span class="regsub">slow</span><span class="leds" id="leds"><i class="r"></i><i class="y"></i><i class="y"></i><i class="g"></i><i class="y"></i><i class="y"></i><i class="r"></i></span><span class="regsub">fast</span>
+      <span class="regerr" id="regerr"></span><span class="regsub" id="regsub"></span>
+    </div>
+  </section>
+
+  <section class="keys" aria-label="Intermediate controls">
+    <button class="key" id="minus">−10 m</button>
+    <button class="key zero" id="zero">Zero</button>
+    <button class="key" id="plus">+10 m</button>
+    <button class="key" id="freeze">Freeze</button>
+    <button class="key" id="undo" disabled>Undo</button>
+  </section>
+
+  <section class="panel stage" aria-label="Stage">
+    <div class="shead"><button class="icon pick" id="spick" aria-label="Choose the stage"><span id="sname">No stage</span><small id="snum"></small> ▾</button>
+      <span class="sstate" id="stagestate"></span></div>
+    <div class="seg big"><span class="ghost">88:88.8</span><span class="val" id="stime">0:00.0</span></div>
+    <div class="sgrid">
+      <div class="cell" id="finc"><div class="lbl">To finish</div><div class="seg"><span class="ghost">88.88</span><span class="val" id="sfin">--.--</span></div></div>
+      <div class="cell"><div class="lbl">Bogey</div><div class="seg"><span class="ghost">88:88</span><span class="val" id="sbogey">--:--</span></div></div>
+      <div class="cell" id="vsc"><div class="lbl" id="vslbl">vs bogey</div><div class="seg"><span class="ghost">-88:88</span><span class="val" id="svs">--:--</span></div></div>
+    </div>
+    <div class="sprompt" id="sprompt" role="status" aria-live="assertive" hidden></div>
+    <div class="note" id="snote"></div>
+    <div class="row">
+      <button class="key go" id="sarm">Arm</button>
+      <button class="key" id="sstart">Start now</button>
+      <button class="key stop" id="sstop">Finish</button>
+      <button class="key hold" id="sreset" title="Hold: the stage timer back to zero (the stage stays chosen)"><i></i>Clear</button>
+    </div>
+  </section>
+
+  <section class="strip">
+    <div class="panel"><div class="lbl">Total <span id="tunit">km</span></div><div class="seg"><span class="ghost">888.88</span><span class="val" id="total">0.00</span></div></div>
+    <div class="panel"><div class="lbl">Speed <span id="sunit">km/h</span></div><div class="seg"><span class="ghost">888</span><span class="val" id="speed">---</span></div></div>
+    <div class="panel fnp" id="fnp" role="button" tabindex="0" title="Tap: average, maximum speed, stopwatch, countdown"><div class="lbl" id="fnlbl">Average</div><div class="seg"><span class="ghost" id="fnghost">888</span><span class="val" id="avg">---</span></div></div>
+    <div class="panel tc" aria-label="Time control">
+      <div class="lbl">Next time control <span class="tcstat" id="tcstat"></span></div>
+      <div class="seg" id="tcleftw"><span class="ghost">88:88</span><span class="val" id="tcleft">--:--</span></div>
+      <span></span>
+      <div class="tcbtns"><button class="key" id="tcdue">Due at…</button><button class="key go" id="tcarr">Arrived</button></div>
+      <div class="note" id="tcnote">None set</div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- 2.13.0: the rally computer's other functions -->
+<dialog id="tools">
+  <h2>Functions</h2>
+  <div class="tsec"><h3>Stopwatch <span class="small" id="swnote"></span></h3>
+    <div class="tbig" id="swt">0:00.0</div>
+    <div class="trow"><button class="key go" id="swgo">Start</button><button class="key" id="swreset">Reset</button></div>
+    <div class="small">Stopping it freezes the time of day as well, to check an official's time.</div></div>
+  <div class="tsec"><h3>Countdown</h3>
+    <div class="tbig" id="cdt">0:00</div>
+    <div class="trow"><button class="key" id="cdset">Set…</button><button class="key go" id="cdgo">Start</button><button class="key" id="cdreset">Reset</button></div></div>
+  <div class="tsec"><h3>Regularity <span class="small" id="regnote"></span></h3>
+    <div class="trow"><span class="tbig" id="regt">--</span><span class="small" id="regstate"></span></div>
+    <div class="trow"><button class="key" id="regspeed">Target…</button><button class="key go" id="reggo">Start now</button><button class="key" id="regstage">From stage start</button></div>
+    <div class="trow"><button class="key" id="regwith">With the stage timer: off</button><button class="key" id="regstop">Stop</button><button class="key" id="regreset">Reset</button><button class="key" id="regsteps">Lights…</button></div>
+    <div class="small">Seconds late (+, too slow) or early (−, too fast) against the target average. A new target on the way counts from where it was set. The lights show on the main screen.</div></div>
+  <div class="tsec"><h3>Performance timers <span class="small" id="perfstate"></span></h3>
+    <div class="trow"><button class="key" id="perfon">Off</button><button class="key" id="perfcustom">Own speed…</button><button class="key hold" id="perfclear"><i></i>Hold to clear</button></div>
+    <div class="small">On: stop, then go. Timed from moving off to each speed, and braking from the highest back to a stop; the last 8 runs kept. From GPS, so as exact as its fixes are frequent.</div>
+    <table><thead><tr id="perfhead"></tr></thead><tbody id="perfrows"></tbody></table></div>
+  <div class="tsec"><h3>Calibration</h3>
+    <div class="trow"><button class="key" id="cal1">1</button><button class="key" id="cal2">2</button></div>
+    <div class="small">Two calibrations (say gravel and tarmac). Switching counts from here on; what's done so far stays. Calibrate… and Set (Settings) change the one in use.</div></div>
+  <div class="tsec"><h3>Maximum speed</h3>
+    <div class="trow"><span class="tbig" id="maxt">---</span><button class="key" id="maxreset">Reset</button></div>
+    <div class="small">Since the intermediate was zeroed (and from Reset).</div></div>
+  <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
+</dialog>
+
+<!-- one small dialog for typed numbers and times -->
+<dialog id="ask">
+  <form method="dialog">
+    <h2 id="asktitle"></h2>
+    <div class="small" id="askhelp"></div>
+    <div class="field"><input id="askin" autocomplete="off" enterkeyhint="done"><button class="key go" value="ok" id="askok">OK</button></div>
+    <div class="row"><button class="key" value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="crew">
+  <h2>Message rally control</h2>
+  <div class="small">Tap a message, then tap it again to send. It goes with the car's position and stage, straight away
+    or as soon as there's signal. This doesn't replace the event's own safety procedures: show the OK or SOS board as well.</div>
+  <div class="msgs" id="msgs">
+    <button class="key" data-code="at_start">At the stage start</button>
+    <button class="key" data-code="clear">Stage clear</button>
+    <button class="key ok" data-code="stopped_ok">Stopped: OK</button>
+    <button class="key" data-code="mechanical">Mechanical: crew OK</button>
+    <button class="key" data-code="retired">Retired: crew OK</button>
+    <button class="key" data-code="blocking">Blocking the stage</button>
+    <button class="key" data-code="need_help">Need help (not medical)</button>
+    <button class="key hold sos" data-code="sos" id="sosbtn"><i></i>SOS: medical help (hold)</button>
+  </div>
+  <div class="field"><input id="msgtext" maxlength="100" placeholder="Or type a short message" style="font-size:20px"><button class="key" id="msgsend">Send</button></div>
+  <div class="crewst" id="crewst"></div>
+  <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
+</dialog>
+
+<dialog id="rtotalbox">
+  <form method="dialog">
+    <h2>Reset the total?</h2>
+    <div class="small">The intermediate stays as it is. Held Zero by mistake? Just Cancel.</div>
+    <div class="row"><button class="key stop" value="reset" id="rtotalyes">Reset the total to 0</button></div>
+    <div class="row"><button class="key" value="set" id="rtotalset" formnovalidate>Set it to…</button><button class="key" value="cancel" autofocus>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="stages">
+  <h2>Stages</h2>
+  <div id="spickview">
+    <div class="slist" id="slist"></div>
+    <div class="row"><button class="key" id="sedit">Edit the list</button><button class="key" id="sat">Start at a time…</button><button class="key" id="slen">One-off length…</button></div>
+    <div class="row"><button class="key hold" id="sclear"><i></i>Hold to clear: timer to zero, no stage</button></div>
+    <p class="small">The timer stops only when FINISH is pressed, at the flying finish board. Near the stage length the trip meter prompts (and beeps).</p>
+    <details id="evlib"><summary class="small" style="cursor:pointer;margin-top:6px">Event library (online): share this list with the other cars</summary>
+      <div class="small" id="evnote">Save the list under the event's name once; load it on each car.</div>
+      <div class="field"><input id="evname" maxlength="40" placeholder="Event name, e.g. Riponian 2026" style="font-size:20px"><button class="key" id="evsave">Save list</button></div>
+      <div class="slist" id="evlist"></div></details>
+  </div>
+  <div id="seditview" hidden>
+    <div class="small">Lengths in <span id="seunit">km</span>, bogey times like 8:45. Fill it in before the event, from the road book or the regs.</div>
+    <table class="sedit"><thead><tr><th>Stage</th><th style="width:22%">Length</th><th style="width:22%">Bogey</th><th style="width:48px"></th></tr></thead><tbody id="sebody"></tbody></table>
+    <div class="row"><button class="key" id="seadd">Add a stage</button></div>
+    <details><summary class="small" style="cursor:pointer;margin-top:8px">Paste a list instead</summary>
+      <div class="small">One stage a line: name, length, bogey. For example: <i>SS1 Chipping, 7.42, 8:45</i></div>
+      <textarea id="sepaste" placeholder="SS1 Chipping, 7.42, 8:45"></textarea>
+      <div class="row"><button class="key" id="sepasteok">Use this list</button></div></details>
+    <div class="row"><button class="key" id="secancel">Cancel</button><button class="key go" id="sesave">Save the list</button></div>
+  </div>
+  <form method="dialog"><div class="row"><button class="key go" id="sdone">Done</button></div></form>
+</dialog>
+
+<dialog id="remote">
+  <h2>Remote buttons</h2>
+  <div class="small">Pair the remote with this phone or tablet in Android's Bluetooth settings first. Then tap Press or Hold beside an action and press that button on the remote (tap again to change it, ✕ to clear it). Hold means kept down for 0.7 s or more. The buttons work on every RallyDash screen of the device the remote is paired with.</div>
+  <div class="rlearn" id="rlearn"></div>
+  <table class="rkeys"><thead><tr><th></th><th class="small">Press</th><th class="small">Hold</th><th></th></tr></thead><tbody id="rrows"></tbody></table>
+  <div class="row"><button class="key hold" id="rclear"><i></i>Hold to clear all</button></div>
+  <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
+</dialog>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <div class="field"><label>Count down to the next instruction</label>
+    <button class="key" data-ask="countdown">Count down…</button><button class="key" data-cmd="countdown">Count up</button></div>
+  <div class="field"><label>Correct the intermediate</label>
+    <button class="key" data-ask="set_inter">Set to…</button><button class="key" data-ask="calibrate">Calibrate…</button></div>
+  <div class="small" id="calnote"></div>
+  <div class="field"><label>Total</label>
+    <button class="key" data-ask="set_total">Set to…</button>
+    <button class="key hold" id="rtotal"><i></i>Hold to reset</button></div>
+  <div class="field"><label>Units and screen</label>
+    <button class="key" id="units">km / miles</button><button class="key" id="theme">Day / night</button></div>
+  <div class="field"><label>Stage timer and time control</label>
+    <button class="key" id="openstages">Stages…</button><button class="key" data-cmd="tc_clear">Clear TC</button></div>
+  <div class="field" id="pinreset" hidden><label>This tablet</label>
+    <button class="key" id="appmenu">Controller settings, setup, address…</button><button class="key" id="forgotpin">Forgotten the admin PIN…</button></div>
+  <div class="field"><label>Remote buttons (Bluetooth remote, pedal or keyboard)</label>
+    <button class="key" id="openremote">Remote buttons…</button><span class="small" id="rcount"></span></div>
+  <div class="field"><label>Log</label>
+    <a class="key" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="api/log.csv" download>Download CSV</a>
+    <button class="key hold" id="rlog"><i></i>Hold to clear</button></div>
+  <div class="logl" id="logl"></div>
+  <div class="small" id="about"></div>
+  <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
+</dialog>
+
+<script>
+var lastPrompt = null, actx = null;   // the finish prompt (below)
+'use strict';
+const $ = id => document.getElementById(id);
+let S = null, lastMsg = 0;
+
+/* ---------------------------------------------------------------- formatting */
+const MILE = 1609.344;
+const dist = m => (m == null ? null : (S && S.units === 'miles' ? m / MILE : m / 1000));
+const fmtD = (m, dp = 2) => { const v = dist(m); return v == null ? '--.--' : (v < 0 && v > -0.005 ? '0.00' : v.toFixed(dp)); };
+const spd = kmh => kmh == null ? null : (S && S.units === 'miles' ? kmh / 1.609344 : kmh);
+function hms(s, tenths) {
+  const neg = s < 0; s = Math.abs(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  const ss = tenths ? x.toFixed(1).padStart(4, '0') : String(Math.floor(x)).padStart(2, '0');
+  return (neg ? '-' : '') + (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + ss;
+}
+function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+function buzz() { try { navigator.vibrate && navigator.vibrate(18); } catch (_) {} }
+function toast(t) { if (!t) return; const el = $('toast'); el.textContent = t; el.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2200); }
+
+/* ---------------------------------------------------------------- talking to the Pi */
+async function cmd(body) {
+  buzz();
+  try {
+    const r = await fetch('api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) toast(j.message || 'Not done (' + r.status + ')'); else toast(j.message);
+    return r.ok;
+  } catch (_) { toast('No connection to the Pi'); return false; }
+}
+/* ---------------------------------------------------------------- camera buttons (2.11.0): only with the Camera
+   service. Cam: live video on or off; Rec: recording on the camera phones on or off (both cameras together). */
+function camButtons(cc) {
+  const cam = $('cambtn'), rec = $('recbtn');
+  cam.hidden = rec.hidden = !cc;
+  if (!cc) return;
+  setText(cam, !cc.stream ? 'Cam off' : cc.live ? 'Cam live' : 'Cam \u2026');
+  cam.classList.toggle('on', !!cc.stream);
+  cam.classList.toggle('live', !!(cc.stream && cc.live));
+  setText(rec, !cc.rec ? 'Rec off' : cc.recording ? '\u25CF Rec' : 'Rec \u2026');
+  rec.classList.toggle('on', !!cc.rec);
+  rec.classList.toggle('live', !!(cc.rec && cc.recording));
+  cam.title = !cc.stream ? 'Live video off: tap to send it' : cc.live ? 'Live video on: tap to stop it' : 'Live video on, waiting for the camera: tap to stop it';
+  rec.title = !cc.rec ? 'Recording off: tap to record on the camera phone' : 'Recording on: tap to stop';
+  cam.dataset.on = cc.stream ? '1' : ''; rec.dataset.on = cc.rec ? '1' : '';
+}
+async function camPress(key) {
+  const btn = key === 'stream' ? $('cambtn') : $('recbtn');
+  const body = {}; body[key] = !btn.dataset.on;
+  btn.disabled = true;
+  try {
+    const j = await (await fetch('api/camctl', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    if (j.camctl) camButtons(j.camctl);
+    else if (j.message && typeof toast === 'function') toast(j.message);
+  } catch (_) { if (typeof toast === 'function') toast('No connection to the controller'); }
+  btn.disabled = false;
+}
+$('cambtn').addEventListener('click', () => camPress('stream'));
+$('recbtn').addEventListener('click', () => camPress('rec'));
+function connect() {
+  const es = new EventSource('api/stream');
+  es.onmessage = ev => { try { S = JSON.parse(ev.data); lastMsg = Date.now(); render(); } catch (_) {} try { window.rallyAlert(S.alert); } catch (_) {} };
+}
+setInterval(() => document.body.classList.toggle('offline', Date.now() - lastMsg > 3000), 500);
+
+/* ---------------------------------------------------------------- the screen */
+function render() {
+  const s = S;
+  document.documentElement.dataset.theme = s.theme;
+  document.querySelector('meta[name=theme-color]').content = s.theme === 'night' ? '#000000' : '#C3CBB8';
+  setText($('clock'), s.clock.local);
+  camButtons(s.camctl);
+  // 2.14.0: the pacenotes (with the Pacenotes service), and whether a recce is being recorded
+  const pn = s.pacenotes;
+  $('pnbtn').hidden = !pn;
+  if (pn) { setText($('pnbtn'), pn.state === 'recording' ? '● Notes' : 'Notes'); $('pnbtn').classList.toggle('on', pn.state !== 'idle'); }
+  const src = $('src'); setText(src, s.clock.source === 'gps' ? 'GPS time' : 'Pi clock'); src.className = 'src ' + s.clock.source;
+  const g = s.gps, ok = g.state === 'fix';
+  $('gps').classList.toggle('ok', ok);
+  setText($('gpstext'), ok ? 'GPS ' + (g.sats || '') : (g.state === 'no_fix' ? 'No fix' : 'No GPS'));
+  const u = s.units === 'miles' ? 'miles' : 'km';
+  setText($('iunit'), u); setText($('tunit'), u); setText($('sunit'), s.units === 'miles' ? 'mph' : 'km/h');
+
+  // intermediate: frozen shows the held number; counting down shows the distance still to go
+  const i = s.inter, down = i.target_m != null;
+  const shown = i.frozen_m != null ? (down ? i.target_m - i.frozen_m : i.frozen_m) : (down ? i.togo_m : i.m);
+  setText($('inter'), fmtD(shown));
+  $('interp').classList.toggle('past', down && shown < 0);
+  const badges = [];
+  if (down) badges.push('<span class="badge down">↓ to ' + fmtD(i.target_m) + '</span>');
+  if (i.frozen_m != null) badges.push('<span class="badge frozen">Frozen</span>');
+  if (s.cal_n === 2) badges.push('<span class="badge">CAL 2</span>');
+  const mode = badges.join(' ');
+  if ($('mode').innerHTML !== mode) $('mode').innerHTML = mode;
+  setText($('live'), i.frozen_m != null ? 'counting: ' + fmtD(down ? i.togo_m : i.m) : (down ? 'from zero ' + fmtD(i.m) : ''));
+  $('freeze').classList.toggle('on', i.frozen_m != null);
+  $('undo').disabled = !i.undo;
+  const step = s.units === 'miles' ? 0.01 * MILE : 10;
+  setText($('minus'), s.units === 'miles' ? '−0.01' : '−10 m'); setText($('plus'), s.units === 'miles' ? '+0.01' : '+10 m');
+  $('minus').dataset.m = -step; $('plus').dataset.m = step;
+
+  setText($('total'), fmtD(s.total_m));
+  const v = spd(s.speed_kmh), a = spd(i.avg_kmh);
+  setText($('speed'), v == null ? '---' : String(Math.round(v)));
+  renderFn(s, a);
+  renderReg(s);
+  if ($('tools').open) renderTools(s);
+
+  // the stage
+  const st = s.stage;
+  setText($('sname'), st.name || (st.len_m ? 'Stage ' + fmtD(st.len_m) + ' ' + u : 'No stage chosen'));
+  setText($('snum'), st.idx != null && st.count ? (st.idx + 1) + ' of ' + st.count : '');
+  let t = '0:00.0', note = '', state = '', scls = '';
+  const last = st.last;
+  const bogeyWord = l => {
+    if (!l || l.bogey_s == null) return '';
+    const d = l.time_s - l.bogey_s;
+    return d < 0 ? ' · under bogey by ' + hms(-d, true) + ': the bogey ' + hms(l.bogey_s, false) + ' counts' : ' · ' + hms(d, true) + ' over bogey';
+  };
+  if (st.state === 'running') { t = hms(st.elapsed_s, true); state = 'running'; scls = 'running';
+    note = 'Started ' + (st.how || '') + ' · ' + fmtD(st.dist_m) + ' ' + u + (st.len_m ? ' of ' + fmtD(st.len_m) : '') + (st.len_m ? ' · press Finish at the finish board' : ''); }
+  else if (st.state === 'stopped') { t = hms(st.elapsed_s, true); state = 'finished';
+    note = (last ? 'Finished ' + (last.name || 'the stage') + ' in ' + hms(last.time_s, true) + bogeyWord(last) : '') + (st.auto ? ' (at the stage length)' : ''); }
+  else if (st.state === 'armed') { t = hms(-st.to_go_s, false); state = 'starts ' + st.start_local; scls = 'armed'; note = 'Starts by itself at ' + st.start_local; }
+  else if (st.state === 'armed_move') { state = 'armed'; scls = 'armed'; note = 'The timer starts as you move off (from the minute if within 10 s of it)'; }
+  else note = last ? 'Last: ' + (last.name || 'stage') + ' ' + hms(last.time_s, true) + bogeyWord(last) : (st.name ? 'At the start line: Arm, then just go' : 'Choose a stage above, or fill in the list (Stages)');
+  setText($('stime'), t); setText($('stagestate'), state); $('stagestate').className = 'sstate ' + scls; setText($('snote'), note);
+  // the finish prompt: near the end, then past the stage length (the navigator presses Finish at the board)
+  const pr = st.state === 'running' ? st.prompt : null;
+  const pe = $('sprompt');
+  pe.hidden = !pr;
+  pe.className = 'sprompt' + (pr === 'at_length' ? ' at' : '');
+  if (pr === 'near') setText(pe, 'Finish ahead: ' + fmtD(st.togo_m) + ' ' + u + ' to the stage length. Ready to press FINISH at the board');
+  else if (pr === 'at_length') setText(pe, 'Stage length reached' + (st.togo_m < -10 ? ' (' + fmtD(-st.togo_m) + ' ' + u + ' past)' : '') + ': press FINISH at the flying finish board');
+  $('sstop').classList.toggle('ready', !!pr);
+  if (pr && pr !== lastPrompt) beep(pr === 'at_length' ? 2 : 1);
+  lastPrompt = pr;
+  // to finish, bogey, against the bogey
+  const running = st.state === 'running';
+  setText($('sfin'), running && st.togo_m != null ? fmtD(st.togo_m) : st.len_m ? fmtD(st.len_m) : '--.--');
+  $('finc').classList.toggle('past', running && st.togo_m != null && st.togo_m < 0);
+  setText($('sbogey'), st.bogey_s != null ? hms(st.bogey_s, false) : '--:--');
+  let vs = null;
+  if (running && st.vs_bogey_s != null) vs = st.vs_bogey_s;
+  else if (st.state === 'stopped' && last && last.bogey_s != null) vs = last.time_s - last.bogey_s;
+  setText($('svs'), vs == null ? '--:--' : (vs < 0 ? '-' : '+') + hms(Math.abs(vs), false));
+  setText($('vslbl'), st.state === 'stopped' ? 'vs bogey' : 'vs bogey pace');
+  $('vsc').classList.toggle('quick', vs != null && vs < 0); $('vsc').classList.toggle('slow', vs != null && vs >= 0);
+  $('sarm').disabled = running;
+  setText($('sarm'), st.state === 'armed_move' || st.state === 'armed' ? 'Disarm' : 'Arm');
+  $('sstart').disabled = running; $('sstop').disabled = !running;
+  $('sreset').disabled = st.state === 'idle' && !last;   // nothing to clear
+
+  // time control
+  const tc = s.tc;
+  if (tc) {
+    setText($('tcleft'), hms(tc.left_s, false));
+    const words = { early: 'early', on_time: 'due now', late: 'late' };
+    const el = $('tcstat'); setText(el, words[tc.status]); el.className = 'tcstat ' + tc.status;
+    let n = 'Due ' + tc.due_local;
+    if (tc.need_kmh != null) n += ' · need ' + Math.round(spd(tc.need_kmh)) + (s.units === 'miles' ? ' mph' : ' km/h') + ' for the ' + fmtD(i.togo_m) + ' ' + u + ' to go';
+    setText($('tcnote'), n);
+  } else { setText($('tcleft'), '--:--'); setText($('tcstat'), ''); setText($('tcnote'), 'None set'); }
+  $('tcarr').disabled = !tc;
+
+  if ($('settings').open) renderSettings();
+  remoteSeen(s.remote);
+  if ($('stages').open && !editing) renderStages();
+  // the last message to rally control, and whether it has gone
+  const cr = s.crew, cs = $('crewst');
+  const ct = cr ? '“' + cr.text + '” ' + new Date(cr.at_ms).toTimeString().slice(0, 5) + ': ' + (cr.state === 'sent' ? 'sent ✓' : 'waiting for signal…') : '';
+  setText(cs, ct); cs.className = 'crewst ' + (cr ? cr.state : '');
+  $('msgbtn').classList.toggle('on', !!cr && cr.state === 'waiting');
+}
+/* ---------------------------------------------------------------- 2.13.0: the Function display, regularity, tools */
+const FNS = ['avg', 'max', 'sw', 'cd'];
+const FNNAME = { avg: 'Average', max: 'Max speed', sw: 'Stopwatch', cd: 'Countdown' };
+let fn = (() => { try { return FNS.includes(localStorage.rd_fn) ? localStorage.rd_fn : 'avg'; } catch (_) { return 'avg'; } })();
+let cdBeeped = null;
+function renderFn(s, a) {
+  const T = s.tools || {};
+  let lbl = FNNAME[fn], val = '---', ghost = '888';
+  if (fn === 'avg') val = a == null ? '---' : String(Math.round(a));
+  else if (fn === 'max') { const m = spd(T.max_kmh); val = m == null ? '---' : String(Math.round(m)); }
+  else if (fn === 'sw') { const w = T.sw || {}; val = hms(w.s || 0, true); ghost = '88:88.8';
+    if (w.state === 'stopped' && w.stopped_local) lbl = 'Stopped ' + w.stopped_local; else if (w.state === 'running') lbl = 'Stopwatch ●'; }
+  else if (fn === 'cd') { const c = T.cd || {}; val = hms(Math.ceil(c.left_s || 0), false); ghost = '88:88';
+    if (c.state === 'running') lbl = 'Countdown ●'; else if (c.state === 'paused') lbl = 'Countdown (paused)'; }
+  setText($('fnlbl'), lbl); setText($('avg'), val); setText($('fnghost'), ghost);
+  // the countdown at zero: three beeps, once (not again on reloading the page)
+  const done = !!(T.cd && T.cd.done);
+  if (done && cdBeeped === false) { beep(3); toast('Countdown: time'); }
+  cdBeeped = done;
+}
+$('fnp').onclick = () => { fn = FNS[(FNS.indexOf(fn) + 1) % FNS.length]; try { localStorage.rd_fn = fn; } catch (_) {} buzz(); if (S) render(); };
+$('fnp').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('fnp').click(); } };
+function regText(e) { return (e >= 0 ? '+' : '−') + Math.abs(e).toFixed(1) + ' s'; }
+function renderReg(s) {
+  const g = (s.tools || {}).reg || {};
+  const show = g.err_s != null && (g.state === 'running' || g.state === 'stopped');
+  $('regbar').hidden = !show;
+  if (!show) return;
+  // lights left to right: slow red, yellow, yellow, green, yellow, yellow, fast red; late (+) lights the slow side
+  const idx = 3 - g.light;
+  Array.prototype.forEach.call($('leds').children, (el, k) => el.classList.toggle('on', k === idx));
+  setText($('regerr'), regText(g.err_s) + (g.err_s >= 0 ? ' late' : ' early'));
+  setText($('regsub'), (g.state === 'stopped' ? 'stopped · ' : '') + Math.round(spd(g.kmh)) + (s.units === 'miles' ? ' mph' : ' km/h') + ' target');
+}
+function renderTools(s) {
+  const T = s.tools || {}, w = T.sw || {}, c = T.cd || {}, g = T.reg || {}, p = T.perf || {};
+  const su = s.units === 'miles' ? 'mph' : 'km/h';
+  setText($('swt'), hms(w.s || 0, true));
+  setText($('swnote'), w.state === 'stopped' && w.stopped_local ? 'stopped at ' + w.stopped_local : w.state === 'running' ? 'running' : '');
+  setText($('swgo'), w.state === 'running' ? 'Stop' : w.state === 'stopped' ? 'Carry on' : 'Start');
+  setText($('cdt'), hms(Math.ceil(c.left_s || 0), false));
+  setText($('cdgo'), c.state === 'running' ? 'Pause' : c.state === 'paused' ? 'Carry on' : 'Start');
+  $('cdgo').disabled = !c.len_s;
+  setText($('regt'), g.err_s != null ? regText(g.err_s) : '--');
+  setText($('regnote'), g.kmh ? Math.round(spd(g.kmh) * 10) / 10 + ' ' + su + ' target' : 'no target set');
+  setText($('regstate'), g.state === 'running' ? 'running · ' + fmtD(g.dist_m) + (s.units === 'miles' ? ' miles' : ' km') + ' · ' + hms(g.elapsed_s, false)
+    : g.state === 'stopped' ? 'stopped' : '');
+  setText($('regwith'), 'With stage: ' + (g.with_stage ? 'on' : 'off')); $('regwith').classList.toggle('on', !!g.with_stage);
+  $('regstage').disabled = !(s.stage && s.stage.state === 'running');
+  $('regstop').disabled = g.state !== 'running';
+  setText($('regsteps'), 'Lights ' + (g.steps || [1, 3, 6]).join('/') + ' s');
+  setText($('perfon'), p.on ? 'Timing on' : 'Timing off'); $('perfon').classList.toggle('on', !!p.on);
+  setText($('perfcustom'), 'Own: 0-' + (p.custom || 30));
+  setText($('perfstate'), !p.on ? '' : p.state === 'accel' ? 'timing… ' + (p.live_s || 0).toFixed(1) + ' s' : p.state === 'decel' ? 'braking…'
+    : p.state === 'ready' ? 'ready: go' : p.state === 'wait_stop' ? 'waiting for a stop' : '');
+  const names = p.names || ['60', '100', '30'];
+  const head = '<th>Run</th>' + names.map(n => '<th>0-' + n + '</th>').join('') + '<th>Braking</th><th>Top</th>';
+  if ($('perfhead').innerHTML !== head) $('perfhead').innerHTML = head;
+  const rows = (p.runs || []).slice().reverse().map(r => {
+    const ru = r.units === 'miles' ? 'mph' : 'km/h';
+    const top = r.top_kmh == null ? '' : Math.round(r.units === 'miles' ? r.top_kmh / 1.609344 : r.top_kmh) + ' ' + ru;
+    return '<tr><td>' + new Date(r.at * 1000).toTimeString().slice(0, 5) + '</td>' + [0, 1, 2].map(i => '<td>' + (r['t' + i] != null ? r['t' + i].toFixed(2) + ' s' : '–') + '</td>').join('')
+      + '<td>' + (r.decel != null ? r.decel.toFixed(2) + ' s from ' + r.decel_from : '–') + '</td><td>' + top + '</td></tr>';
+  }).join('') || '<tr><td colspan="6" class="small">No runs yet</td></tr>';
+  if ($('perfrows').innerHTML !== rows) $('perfrows').innerHTML = rows;
+  const cals = s.cals || [s.cal, s.cal];
+  [1, 2].forEach(n => { setText($('cal' + n), 'Calibration ' + n + ': ' + Number(cals[n - 1]).toFixed(4)); $('cal' + n).classList.toggle('on', s.cal_n === n); });
+  const mx = spd(T.max_kmh); setText($('maxt'), mx == null ? '---' : Math.round(mx) + ' ' + su);
+}
+$('toolsbtn').onclick = () => { if (S) renderTools(S); $('tools').showModal(); };
+$('swgo').onclick = () => cmd({ cmd: 'sw' });
+$('swreset').onclick = () => cmd({ cmd: 'sw_reset' });
+$('cdset').onclick = () => ask('cd_set');
+$('cdgo').onclick = () => cmd({ cmd: 'cd' });
+$('cdreset').onclick = () => cmd({ cmd: 'cd_reset' });
+$('regspeed').onclick = () => ask('reg_speed');
+$('reggo').onclick = () => cmd({ cmd: 'reg_start' });
+$('regstage').onclick = () => cmd({ cmd: 'reg_start', from_stage: true });
+$('regwith').onclick = () => cmd({ cmd: 'reg_with_stage', on: !(S && S.tools && S.tools.reg && S.tools.reg.with_stage) });
+$('regstop').onclick = () => cmd({ cmd: 'reg_stop' });
+$('regreset').onclick = () => cmd({ cmd: 'reg_reset' });
+$('regsteps').onclick = () => ask('reg_steps');
+$('perfon').onclick = () => cmd({ cmd: 'perf_on', on: !(S && S.tools && S.tools.perf && S.tools.perf.on) });
+$('perfcustom').onclick = () => ask('perf_custom');
+$('cal1').onclick = () => cmd({ cmd: 'cal_select', n: 1 });
+$('cal2').onclick = () => cmd({ cmd: 'cal_select', n: 2 });
+$('maxreset').onclick = () => cmd({ cmd: 'max_reset' });
+
+function renderSettings() {
+  const s = S;
+  setText($('calnote'), 'Calibration ' + (s.cal_n || 1) + ': ' + s.cal.toFixed(4) + (s.gaps.count ? ' · GPS gaps: ' + s.gaps.count + ' (' + s.gaps.seconds + ' s, bridged with straight lines)' : ''));
+  const rows = (s.log || []).slice().reverse().map(e => e.kind === 'stage'
+    ? '<div>' + e.n + '. ' + (e.name || 'Stage') + ' ' + hms(e.time_s, true) + (e.bogey_s ? ' (bogey ' + hms(e.bogey_s, false) + ')' : '') + ' · ' + fmtD(e.dist_m) + ' ' + (s.units === 'miles' ? 'miles' : 'km') + '</div>'
+    : '<div>' + e.n + '. TC due ' + new Date(e.due * 1000).toTimeString().slice(0, 5) + ' · ' +
+      (e.early_min ? e.early_min + ' min early' : e.late_min ? e.late_min + ' min late' : 'on time') + '</div>').join('');
+  const html = rows || '<div class="small">Nothing logged yet: stage times and time controls appear here.</div>';
+  if ($('logl').innerHTML !== html) $('logl').innerHTML = html;
+  setText($('about'), 'pitrip ' + s.v);
+}
+
+/* ---------------------------------------------------------------- remote buttons */
+/* In a web browser (not the RallyDash app, which handles the keys itself and can tell identical buttons apart),
+   a Bluetooth remote, keypad or pedal paired with this device sends its keys to the page: the ones set up on the
+   Remote buttons screen (or any key while one is being learnt) go to the controller. A browser can't tell which
+   remote a key came from, so here buttons must send different keys. */
+let BK = {}, bLearning = false, bHold = null;
+async function browserKeys() {
+  try {
+    const j = await (await fetch('api/remote', { cache: 'no-store' })).json();
+    BK = j.keys || {};
+    bLearning = !!j.learning;
+  } catch (_) {}
+}
+function bSend(e, held) {
+  fetch('api/remote', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'key', code: e.keyCode, dev: 'browser', name: (e.key && e.key.length > 1 ? e.key : 'Key ' + (e.key || e.keyCode)).toUpperCase() + ' · browser', held }) })
+    .then(browserKeys).catch(() => {});
+}
+if (!window.RallyDashApp) {
+  browserKeys();
+  setInterval(browserKeys, 3000);
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && t.matches && t.matches('input, textarea, select')) return;
+    const k = BK[e.keyCode + '@browser'];
+    const learning = bLearning || ($('remote').open && R && R.learning);
+    if (!k && !learning) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (learning) { bLearning = false; bSend(e, false); return; }
+    if (k.hold) {
+      clearTimeout(bHold && bHold.t);
+      const ev = { keyCode: e.keyCode, key: e.key };
+      bHold = { code: e.keyCode, fired: false, ev, t: setTimeout(() => { bHold.fired = true; bSend(ev, true); }, 700) };
+    } else {
+      bSend(e, false);
+    }
+  });
+  document.addEventListener('keyup', e => {
+    if (!bHold || bHold.code !== e.keyCode) return;
+    clearTimeout(bHold.t);
+    const k = BK[e.keyCode + '@browser'];
+    if (!bHold.fired && k && k.press) bSend(bHold.ev, false);
+    bHold = null;
+  });
+}
+let rSeq = null, R = null;
+function remoteSeen(r) {
+  if (!r) return;
+  setText($('rcount'), r.count ? r.count + ' button' + (r.count === 1 ? '' : 's') + ' set' : 'none set');
+  const l = r.last;
+  if (l && rSeq !== null && l.seq !== rSeq) {
+    if (l.learnt) toast(l.key + ' learnt');
+    else if (l.action) toast('Remote: ' + (RLABEL[l.action] || l.action));
+    else if ($('remote').open) toast(l.key + ': not set');
+    if ($('remote').open) remoteLoad();
+  }
+  if (l) rSeq = l.seq; else if (rSeq === null) rSeq = 0;
+  setText($('rlearn'), r.learning ? (r.learning.kind === 'hold' ? 'Hold' : 'Press') + ' the button for: ' + r.learning.label : '');
+  if ($('remote').open && R && !!R.learning !== !!r.learning) remoteLoad();
+}
+const RLABEL = { zero: 'Zero', undo: 'Undo', plus: '+10 m', minus: '−10 m', freeze: 'Freeze', arm: 'Arm', start: 'Start', finish: 'Finish', startstop: 'Start / stop',
+  theme: 'Day / night', ok: "We're OK", msg_at_start: 'At the start sent', msg_clear: 'Stage clear sent',
+  sw: 'Stopwatch', cd: 'Countdown', reg: 'Regularity', cal: 'Calibration 1 / 2' };
+async function remotePost(body) {
+  try {
+    const r = await fetch('api/remote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) toast(j.message || 'Not done');
+  } catch (_) { toast('No connection to the controller'); }
+  try { window.RallyDashApp && RallyDashApp.remoteRefresh(); } catch (_) {}
+  remoteLoad();
+}
+async function remoteLoad() {
+  try { R = await (await fetch('api/remote')).json(); } catch (_) { return; }
+  const L = R.learning;
+  const cell = (a, kind) => {
+    const wait = L && L.action === a.action && L.kind === kind;
+    const v = a[kind];
+    return '<td><button class="key' + (wait ? ' wait' : v ? '' : ' none') + '" data-a="' + a.action + '" data-k="' + kind + '">' +
+      (wait ? 'Waiting…' : v ? esc(v) : 'Tap to set') + '</button></td>';
+  };
+  const html = R.actions.map(a => '<tr><td>' + esc(a.label) + '</td>' + cell(a, 'press') + cell(a, 'hold') +
+    '<td>' + (a.press || a.hold ? '<button class="key x" data-a="' + a.action + '" data-k="x" aria-label="Clear">✕</button>' : '') + '</td></tr>').join('');
+  if ($('rrows').innerHTML !== html) $('rrows').innerHTML = html;
+}
+$('rrows').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  buzz();
+  const a = b.dataset.a, k = b.dataset.k, L = R && R.learning;
+  if (L && L.action === a && L.kind === k) { remotePost({ action: 'cancel' }); return; }
+  if (k === 'x') { remotePost({ action: 'clear', for: a }); return; }
+  remotePost({ action: 'learn', for: a, kind: k });
+};
+$('openremote').onclick = () => { $('settings').close(); remoteLoad(); $('remote').showModal(); };
+$('remote').addEventListener('close', () => { if (R && R.learning) remotePost({ action: 'cancel' }); });
+
+/* ---------------------------------------------------------------- typed values */
+const ASK = {
+  countdown: ['Count down to', 'The road book distance of the next instruction. The intermediate counts down to 0.00 there.', 'dist'],
+  set_inter: ['Set the intermediate', 'What the road book says here.', 'dist'],
+  set_total: ['Set the total', '', 'dist'],
+  calibrate: ['Calibrate', 'The road book distance from the last zero to here (3 km or more is best). The trip meter is scaled to match.', 'dist'],
+  stage_length: ['One-off stage length', 'For a stage not in the list. After the start, the distance to the finish counts down. 0 clears it.', 'dist'],
+  stage_start_at: ['Stage start time', 'From the time card, like 14:32 or 143200. The timer starts itself then.', 'time'],
+  tc_due: ['Time control due at', 'From the time card, like 14:47.', 'time'],
+  reg_speed: ['Target average speed', 'From the road book or the regs. Set on the way, it counts from here.', 'speed'],
+  perf_custom: ['Your own speed to time to', 'As well as 0-60 and 0-100.', 'speed'],
+  cd_set: ['Countdown', 'Minutes and seconds, like 5:00, or 1:30:00 for hours.', 'dur'],
+  reg_steps: ['Regularity lights', 'Seconds for green, the first yellow and the second yellow, like 1, 3, 6. Further out is red.', 'steps'],
+};
+function parseTime(t) {
+  t = t.trim().replace(/[.\s]/g, ':');
+  if (/^\d{3,6}$/.test(t)) { t = t.padStart(t.length % 2 ? t.length + 1 : t.length, '0'); t = t.match(/../g).join(':'); }
+  return /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) ? t : null;
+}
+function ask(what) {
+  const [title, help, kind] = ASK[what];
+  const d = $('ask');
+  setText($('asktitle'), title + (kind === 'dist' ? ' (' + (S && S.units === 'miles' ? 'miles' : 'km') + ')' : ''));
+  setText($('askhelp'), help);
+  const inp = $('askin'); inp.value = ''; inp.inputMode = kind === 'dist' || kind === 'speed' ? 'decimal' : kind === 'steps' ? 'text' : 'numeric';
+  inp.placeholder = { dist: '0.00', speed: '50', dur: '5:00', steps: '1, 3, 6' }[kind] || '14:32';
+  if (kind === 'speed') setText($('asktitle'), title + ' (' + (S && S.units === 'miles' ? 'mph' : 'km/h') + ')');
+  d.onclose = async () => {
+    if (d.returnValue !== 'ok' || !inp.value.trim()) return;
+    if (kind === 'speed') {
+      const v = parseFloat(inp.value.replace(',', '.'));
+      if (!isFinite(v) || v <= 0) return toast('Not a speed');
+      // the target average goes in km/h; the own performance speed in the units shown
+      if (what === 'reg_speed') await cmd({ cmd: what, kmh: S.units === 'miles' ? v * 1.609344 : v });
+      else await cmd({ cmd: what, speed: v });
+    } else if (kind === 'dur') {
+      const p = inp.value.trim().replace(/[.\s]/g, ':').split(':').map(Number);
+      if (!p.length || p.some(x => !isFinite(x))) return toast('Like 5:00 or 1:30:00');
+      const sec = p.reduce((a, x) => a * 60 + x, 0) * (p.length === 1 ? 60 : 1);
+      await cmd({ cmd: what, s: sec });
+    } else if (kind === 'steps') {
+      const p = inp.value.split(/[,\s]+/).map(x => parseFloat(x)).filter(isFinite);
+      if (p.length !== 3) return toast('Three numbers, like 1, 3, 6');
+      await cmd({ cmd: what, a: p[0], b: p[1], c: p[2] });
+    } else if (kind === 'dist') {
+      const v = parseFloat(inp.value.replace(',', '.'));
+      if (!isFinite(v)) return toast('Not a number');
+      const m = v * (S.units === 'miles' ? MILE : 1000);
+      await cmd({ cmd: what, m });
+    } else {
+      const t = parseTime(inp.value);
+      if (!t) return toast('Times look like 14:32 or 14:32:00');
+      await cmd({ cmd: what, time: t });
+    }
+  };
+  d.showModal(); setTimeout(() => inp.focus(), 50);
+}
+
+/* ---------------------------------------------------------------- buttons */
+/* Zero: a tap zeros the intermediate; held for 2 s it offers to reset the total instead */
+(function () {
+  const z = $('zero');
+  let t0 = 0, timer = 0, long = false;
+  z.addEventListener('pointerdown', e => {
+    e.preventDefault(); t0 = performance.now(); long = false;
+    timer = setTimeout(() => { long = true; try { navigator.vibrate && navigator.vibrate([30, 60, 30]); } catch (_) {} $('rtotalbox').showModal(); }, 2000);
+  });
+  const end = fire => { clearTimeout(timer); if (fire && t0 && !long) cmd({ cmd: 'zero' }); t0 = 0; };
+  z.addEventListener('pointerup', () => end(true));
+  ['pointerleave', 'pointercancel'].forEach(ev => z.addEventListener(ev, () => end(false)));
+  z.addEventListener('click', e => e.preventDefault());
+  z.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cmd({ cmd: 'zero' }); } });
+})();
+$('rtotalyes').onclick = () => cmd({ cmd: 'reset_total' });
+$('rtotalset').onclick = () => { $('rtotalbox').close(); ask('set_total'); };
+$('undo').onclick = () => cmd({ cmd: 'undo' });
+$('freeze').onclick = () => cmd({ cmd: 'freeze' });
+$('minus').onclick = e => cmd({ cmd: 'adjust', m: +e.currentTarget.dataset.m });
+$('plus').onclick = e => cmd({ cmd: 'adjust', m: +e.currentTarget.dataset.m });
+$('sstart').onclick = () => cmd({ cmd: 'stage_start' });
+$('sstop').onclick = () => cmd({ cmd: 'stage_stop' });
+$('sarm').onclick = () => cmd({ cmd: S && (S.stage.state === 'armed_move' || S.stage.state === 'armed') ? 'stage_reset' : 'stage_arm' });
+$('sat').onclick = () => { $('stages').close(); ask('stage_start_at'); };
+$('slen').onclick = () => { $('stages').close(); ask('stage_length'); };
+
+/* ---------------------------------------------------------------- messages to rally control */
+async function crewSend(code, text) {
+  buzz();
+  try {
+    const r = await fetch('api/crew_msg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, text }) });
+    const j = await r.json().catch(() => ({}));
+    toast(j.message || (r.ok ? 'Sent' : 'Not sent'));
+    return r.ok;
+  } catch (_) { toast('No connection to the controller'); return false; }
+}
+$('msgbtn').onclick = () => $('crew').showModal();
+// tap, then tap again within 3 s: a message can't go by a stray touch
+let armedMsg = null, armTimer = 0;
+$('msgs').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-code]');
+  if (!b || b.dataset.code === 'sos') return;
+  if (armedMsg !== b) {
+    if (armedMsg) { armedMsg.classList.remove('armed'); armedMsg.textContent = armedMsg.dataset.label; }
+    armedMsg = b; b.dataset.label = b.dataset.label || b.textContent;
+    b.classList.add('armed'); b.textContent = 'Tap again to send';
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => { if (armedMsg) { armedMsg.classList.remove('armed'); armedMsg.textContent = armedMsg.dataset.label; armedMsg = null; } }, 3000);
+    return;
+  }
+  clearTimeout(armTimer);
+  b.classList.remove('armed'); b.textContent = b.dataset.label; armedMsg = null;
+  await crewSend(b.dataset.code);
+});
+$('msgsend').onclick = async () => {
+  const t = $('msgtext').value.trim();
+  if (!t) return toast('Type a message first');
+  if (await crewSend('text', t)) $('msgtext').value = '';
+};
+
+/* ---------------------------------------------------------------- the stage list */
+let editing = false, rows = [];
+const unitM = () => (S && S.units === 'miles' ? MILE : 1000);
+function bogeyText(s) { return s == null ? '' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'); }
+function parseBogey(t) {
+  t = String(t || '').trim();
+  if (!t) return null;
+  let m = t.match(/^(\d{1,3})[:.'](\d{1,2})$/);
+  if (m) return +m[1] * 60 + +m[2];
+  m = t.match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+  if (m) return +m[1] * 3600 + +m[2] * 60 + +m[3];
+  if (/^\d+$/.test(t)) return +t * 60;
+  return NaN;
+}
+function renderStages() {
+  const s = S, st = s.stage, list = s.stages || [], u = s.units === 'miles' ? 'miles' : 'km';
+  const html = list.length ? list.map((x, k) => '<button class="key' + (k === st.idx ? ' on' : '') + '" data-k="' + k + '"><span>' + esc(x.name) + '</span><small>' +
+      (x.len_m ? fmtD(x.len_m) + ' ' + u : '') + (x.bogey_s ? ' · bogey ' + bogeyText(x.bogey_s) : '') + '</small></button>').join('')
+    : '<div class="small">No stages yet: Edit the list to fill them in before the event.</div>';
+  if ($('slist').innerHTML !== html) $('slist').innerHTML = html;
+}
+function esc(t) { return String(t).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[c]); }
+$('spick').onclick = () => { editing = false; $('spickview').hidden = false; $('seditview').hidden = true; if (S) renderStages(); $('stages').showModal(); };
+$('openstages').onclick = () => { $('settings').close(); $('spick').onclick(); };
+$('slist').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-k]');
+  if (!b) return;
+  if (await cmd({ cmd: 'stage_select', index: +b.dataset.k })) $('stages').close();
+});
+// the finish prompt's sound: one beep as the finish comes near, two at the stage length
+function beep(n) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    for (let k = 0; k < n; k++) {
+      const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + k * 0.35;
+      o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.3);
+    }
+  } catch (_) { /* no sound here: the prompt still shows */ }
+}
+
+/* the event library in AWS */
+async function evPost(body) {
+  buzz();
+  try {
+    const r = await fetch('api/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    toast(j.message || (r.ok ? '' : 'Not done'));
+    return r.ok && j.ok;
+  } catch (_) { toast('No connection'); return false; }
+}
+async function evList() {
+  $('evlist').innerHTML = '<div class="small">Looking…</div>';
+  let j;
+  try { j = await (await fetch('api/events')).json(); } catch (_) { j = { ok: false, message: 'No connection' }; }
+  if (!j.ok) { $('evlist').innerHTML = '<div class="small">' + esc(j.message) + '</div>'; return; }
+  $('evlist').innerHTML = j.items.length ? j.items.map(e => '<div style="display:flex;gap:6px"><button class="key" style="flex:1" data-load="' + esc(e.name) + '"><span>' +
+      esc(e.name) + '</span><small>' + esc((e.modified || '').slice(0, 10)) + ' · load</small></button><button class="key x" data-del="' + esc(e.name) +
+      '" aria-label="Remove ' + esc(e.name) + '" style="width:52px">✕</button></div>').join('')
+    : '<div class="small">No events saved yet.</div>';
+}
+$('evlib').addEventListener('toggle', () => { if ($('evlib').open) evList(); });
+$('evsave').onclick = async () => {
+  const n = $('evname').value.trim();
+  if (!n) return toast('Give the event a name');
+  if (await evPost({ action: 'save', name: n })) evList();
+};
+$('evlist').addEventListener('click', async ev => {
+  const l = ev.target.closest('[data-load]'), d = ev.target.closest('[data-del]');
+  if (l) { if (S && S.stage.state === 'running') return toast('Not while the stage timer is running');
+    if ((S.stages || []).length && !confirm('Replace this car\'s stage list with ' + l.dataset.load + '?')) return;
+    if (await evPost({ action: 'load', name: l.dataset.load })) { $('evname').value = l.dataset.load; renderStages(); } }
+  if (d && confirm('Remove ' + d.dataset.del + ' from the event library? Lists already loaded on cars stay.')) { if (await evPost({ action: 'delete', name: d.dataset.del })) evList(); }
+});
+function drawEdit() {
+  setText($('seunit'), S && S.units === 'miles' ? 'miles' : 'km');
+  $('sebody').innerHTML = rows.map((r, k) => '<tr data-k="' + k + '"><td><input data-p="name" maxlength="32" value="' + esc(r.name || '') + '"></td>' +
+    '<td><input data-p="len" inputmode="decimal" value="' + esc(r.len || '') + '"></td>' +
+    '<td><input data-p="bogey" inputmode="numeric" placeholder="8:45" value="' + esc(r.bogey || '') + '"></td>' +
+    '<td><button class="key x" data-x="' + k + '" aria-label="Remove">✕</button></td></tr>').join('');
+}
+$('sedit').onclick = () => {
+  editing = true;
+  rows = (S.stages || []).map(x => ({ name: x.name, len: x.len_m ? (x.len_m / unitM()).toFixed(2) : '', bogey: bogeyText(x.bogey_s) }));
+  if (!rows.length) rows = [{ name: 'SS1', len: '', bogey: '' }];
+  $('spickview').hidden = true; $('seditview').hidden = false; drawEdit();
+};
+$('sebody').addEventListener('input', ev => { const tr = ev.target.closest('tr'); if (tr) rows[+tr.dataset.k][ev.target.dataset.p] = ev.target.value; });
+$('sebody').addEventListener('click', ev => { const b = ev.target.closest('[data-x]'); if (b) { rows.splice(+b.dataset.x, 1); drawEdit(); } });
+$('seadd').onclick = () => { rows.push({ name: 'SS' + (rows.length + 1), len: '', bogey: '' }); drawEdit(); };
+$('sepasteok').onclick = () => {
+  const got = $('sepaste').value.split(/\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const p = l.split(/[,;\t]/).map(x => x.trim());
+    return { name: p[0] || '', len: (p[1] || '').replace(',', '.'), bogey: p[2] || '' };
+  });
+  if (!got.length) return toast('Nothing to use');
+  rows = got; drawEdit(); toast(got.length + ' stages: check them, then Save the list');
+};
+$('secancel').onclick = () => { editing = false; $('spickview').hidden = false; $('seditview').hidden = true; renderStages(); };
+$('sesave').onclick = async () => {
+  const out = [];
+  for (const r of rows) {
+    if (!String(r.name || '').trim() && !r.len && !r.bogey) continue;
+    const len = r.len === '' ? null : parseFloat(String(r.len).replace(',', '.'));
+    const bog = parseBogey(r.bogey);
+    if (len !== null && !(len > 0)) return toast((r.name || 'A stage') + ': the length is not a number');
+    if (Number.isNaN(bog)) return toast((r.name || 'A stage') + ': bogey times look like 8:45');
+    out.push({ name: String(r.name || '').trim(), len_m: len === null ? null : len * unitM(), bogey_s: bog });
+  }
+  if (await cmd({ cmd: 'stages_set', stages: out })) { editing = false; $('spickview').hidden = false; $('seditview').hidden = true; renderStages(); }
+};
+$('tcdue').onclick = () => ask('tc_due');
+$('tcarr').onclick = () => cmd({ cmd: 'tc_arrive' });
+$('menu').onclick = () => { if (S) renderSettings(); $('settings').showModal(); };
+document.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { $('settings').close(); ask(b.dataset.ask); });
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => cmd({ cmd: b.dataset.cmd }));
+$('units').onclick = () => cmd({ cmd: 'units', units: S && S.units === 'km' ? 'miles' : 'km' });
+$('theme').onclick = () => cmd({ cmd: 'theme', theme: S && S.theme === 'night' ? 'day' : 'night' });
+
+// the things that cannot be undone need a 1.5 s hold
+function hold(btn, action) {
+  let t0 = 0, raf = 0, done = 0;
+  const bar = btn.querySelector('i');
+  const stop = () => { cancelAnimationFrame(raf); bar.style.width = '0'; t0 = 0; };
+  const frame = () => {
+    const p = (performance.now() - t0) / 1500;
+    bar.style.width = Math.min(100, p * 100) + '%';
+    if (p >= 1) { stop(); done = performance.now(); action(); } else raf = requestAnimationFrame(frame);
+  };
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(frame); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, stop));
+  btn.onclick = () => { if (!t0 && performance.now() - done > 800) toast('Hold the button for a moment'); };
+}
+hold($('rtotal'), () => cmd({ cmd: 'reset_total' }));
+hold($('rlog'), () => cmd({ cmd: 'log_clear' }));
+hold($('perfclear'), () => cmd({ cmd: 'perf_clear' }));
+hold($('sclear'), () => cmd({ cmd: 'stage_clear' }));
+hold($('sreset'), async () => { if (await cmd({ cmd: 'stage_reset' })) toast('Stage timer cleared'); });
+hold($('sosbtn'), () => crewSend('sos'));
+hold($('rclear'), () => remotePost({ action: 'clear', for: '' }));
+// in the RallyDash app on a paired tablet: set a new admin PIN when it is forgotten (the controller is out of reach)
+if (window.RallyDashApp && RallyDashApp.resetPin) {
+  $('pinreset').hidden = false;
+  $('forgotpin').onclick = () => { $('settings').close(); RallyDashApp.resetPin(); };
+  if (RallyDashApp.menu) $('appmenu').onclick = () => { $('settings').close(); RallyDashApp.menu(); };
+  else $('appmenu').hidden = true;
+}
+
+// keep the screen on where the browser allows it
+async function wake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (_) {} }
+document.addEventListener('visibilitychange', wake); wake();
+connect();
+</script>
+
+<!-- after a possible_off: one big button for the crew, for 60 s -->
+<div id="okbox" style="position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.88);display:none;flex-direction:column;align-items:center;justify-content:center;gap:3vh;font-family:inherit">
+  <div style="color:#ff3b30;font-size:6vh;font-weight:700;text-align:center;letter-spacing:.05em">POSSIBLE OFF SENT TO THE TRACKER</div>
+  <button id="okbtn" type="button" style="width:80vw;height:40vh;font-size:12vh;font-weight:800;background:#1fbf4a;color:#000;border:0;border-radius:3vh;font-family:inherit">WE'RE OK</button>
+  <div id="okleft" style="color:#ccc;font-size:4vh"></div>
+</div>
+<script>
+(function () {
+  const box = document.getElementById('okbox'), left = document.getElementById('okleft');
+  let ref = null, gone = null;
+  window.rallyAlert = a => {
+    if (a && a.ref_ms === gone) a = null;
+    box.style.display = a ? 'flex' : 'none';
+    if (a) { ref = a.ref_ms; left.textContent = 'Shown for ' + a.left_s + ' s more'; }
+  };
+  document.getElementById('okbtn').onclick = () => {
+    gone = ref; box.style.display = 'none';
+    fetch('api/crew_ok', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => { gone = null; });
+  };
+})();
+
+/* paired with the controller? If this device's pairing is removed, go to the pairing page rather than show nothing */
+setInterval(async () => {
+  try {
+    const j = await (await fetch('/api/pair/hello', { cache: 'no-store' })).json();
+    if (j && j.paired === false) location.replace('/pair?next=' + encodeURIComponent(location.pathname + location.search));
+  } catch (_) {}
+}, 15000);
+</script>
+</body>
+</html>

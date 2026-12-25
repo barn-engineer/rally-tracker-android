@@ -1,0 +1,31 @@
+// Which key the release APKs are signed with. Applied by each app (controller, dash, trip, camera).
+//
+// Android only installs an update over an app signed with the SAME key, so every RallyDash APK that is uploaded
+// to the account site (and passed on by the controllers) must be signed with one key, kept for good: the
+// RallyDash release key, made once with make-release-key.ps1. Its settings are in
+//   %USERPROFILE%\.rallydash\signing.properties   (storeFile, storePassword, keyAlias, keyPassword)
+// outside the version folders, so every version uses it. Without that file the APKs are signed with this PC's
+// debug key, as before: fine for trying things on your own devices, not for uploading.
+def keyProps = new File(System.getProperty('user.home'), '.rallydash/signing.properties')
+if (keyProps.isFile()) {
+    def p = new Properties()
+    keyProps.withInputStream { p.load(it) }
+    android {
+        signingConfigs {
+            rallydash {
+                storeFile new File(p.getProperty('storeFile'))
+                storePassword p.getProperty('storePassword')
+                keyAlias p.getProperty('keyAlias')
+                keyPassword p.getProperty('keyPassword')
+            }
+        }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.rallydash
+            }
+        }
+    }
+} else {
+    logger.warn("RallyDash: no release key (${keyProps}): ${project.name} is signed with this PC's debug key. "
+            + "Run make-release-key.ps1 once before building APKs to upload.")
+}

@@ -1,0 +1,1 @@
+package android.widget; public class ListView extends AdapterView<ListAdapter> { public ListView(android.content.Context c){super(c);} public void setDivider(android.graphics.drawable.Drawable d){} public void setDividerHeight(int h){} public void setSelector(android.graphics.drawable.Drawable d){} public void setAdapter(ListAdapter a){} }

@@ -1,0 +1,4 @@
+package com.herohan.uvcapp; import android.hardware.usb.UsbDevice; import com.serenegiant.usb.Size; import java.util.List;
+public class CameraHelper implements ICameraHelper { public void setStateCallback(StateCallback c){} public List<UsbDevice> getDeviceList(){return null;} public void selectDevice(UsbDevice d){}
+ public List<Size> getSupportedSizeList(){return null;} public Size getPreviewSize(){return null;} public void addSurface(Object s, boolean r){} public void removeSurface(Object s){}
+ public void openCamera(){} public void openCamera(Size s){} public void closeCamera(){} public void startPreview(){} public void stopPreview(){} public void release(){} }

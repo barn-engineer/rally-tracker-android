@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RallyDash camera</title>
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909;
+  --ok: #FFB21A; --warn: #FFD27A; --bad: #FF5A4E; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 500 18px/1.35 "Barlow Condensed", "Arial Narrow", sans-serif; font-variant-numeric: tabular-nums; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 14px 16px 40px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding-bottom: 10px;
+  border-bottom: 2px solid var(--rule); margin-bottom: 14px; }
+h1 { font-size: 28px; font-weight: 600; margin: 0; }
+h2 { font-size: 20px; font-weight: 600; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+.muted { color: var(--muted); }
+a { color: var(--ink); font-weight: 600; }
+button, input, select { font: inherit; color: var(--ink); }
+button { background: none; border: 2px solid var(--rule); padding: 6px 16px; cursor: pointer; min-height: 44px; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+button.big { min-height: 64px; font-size: 26px; font-weight: 600; flex: 1; }
+button.stop { border-color: var(--bad); color: var(--bad); }
+button:disabled { opacity: .3; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.pill { font-size: 16px; padding: 0 8px; border: 2px solid currentColor; text-transform: uppercase; font-weight: 600; }
+.pill.live { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.pill.bad { color: var(--bad); }
+.pill.rec { color: var(--bad); }
+.pill.rec::before { content: "● "; }
+.top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 12px; margin-bottom: 14px; }
+@media (max-width: 760px) { .top { grid-template-columns: 1fr; } }
+.preview { background: var(--surface); border: 2px solid var(--rule); aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; }
+.preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.preview p { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
+.card { background: var(--surface); border-left: 3px solid var(--rule); padding: 10px 14px 12px; min-width: 0; }
+.card.ok { border-left-color: var(--ok); } .card.bad { border-left-color: var(--bad); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; align-items: start; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 8px 0 0; }
+dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.state { font-size: 22px; font-weight: 600; }
+.msg { margin: 2px 0 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px 16px; }
+label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 16px; }
+label.check { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); font-size: 18px; }
+label.wide { grid-column: 1 / -1; }
+label small { color: var(--muted); font-size: 15px; }
+input:not([type=checkbox]), select { background: var(--panel); border: 2px solid var(--rule); padding: 6px 8px; min-height: 44px; width: 100%; }
+input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--ink); margin: 0; flex: none; }
+input.dirty, select.dirty { border-color: var(--ink); }
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 4px 16px; margin: 6px 0 10px; }
+.saved { color: var(--muted); } .saved.bad { color: var(--bad); font-weight: 600; }
+.files { margin: 8px 0 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; }
+.files li { display: flex; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--rule); }
+.files li span { margin-left: auto; color: var(--muted); }
+.paircode { font-size: 54px; font-weight: 600; letter-spacing: .06em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.preq { background: var(--panel); border: 2px solid var(--ink); padding: 10px 12px; margin-top: 8px; }
+.upd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border: 2px solid var(--ok); background: var(--surface);
+  padding: 8px 12px; margin: 0 0 12px; font-size: 18px; }
+.upd[hidden] { display: none; }
+.log { font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; max-height: 200px; overflow: auto; margin: 6px 0 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>RallyDash camera</h1>
+    <span class="pill" id="pill">…</span>
+    <span class="pill rec" id="recpill" hidden>REC</span>
+    <span class="muted" id="ver"></span>
+  </header>
+
+  <div class="upd" id="upd" hidden>
+    <span>Update <b id="updv"></b> is on the controller (this phone has <span id="updhave"></span>).</span>
+    <button class="primary" id="updbtn">Install</button>
+    <span class="muted" id="updmsg">Android asks on this phone to install it. Nothing comes from the internet.</span>
+  </div>
+
+  <div class="top">
+    <div class="preview" id="preview"><p id="pvmsg">The picture shows here while the camera is streaming or recording.</p><img id="pv" alt="What the camera is sending, with the overlay" hidden></div>
+    <div class="card" id="statuscard">
+      <div class="state" id="state">…</div>
+      <p class="msg" id="message"></p>
+      <div class="row">
+        <button class="big primary" id="start">Start</button>
+        <button class="big stop" id="stop">Stop</button>
+      </div>
+      <dl>
+        <dt>Sending</dt><dd id="rate">–</dd>
+        <dt>Recording</dt><dd id="rec">–</dd>
+        <dt>Controller</dt><dd id="ctl">–</dd>
+        <dt>Camera</dt><dd id="camdev">–</dd>
+        <dt>Phone</dt><dd id="phone">–</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="cards">
+    <section class="card" data-card="stream">
+      <h2>Stream</h2>
+      <div class="grid">
+        <label class="wide">This is the car's <select data-k="slot">
+          <option value="1">Camera 1</option><option value="2">Camera 2</option></select>
+          <small>A car can have two camera phones (say, the road ahead and in the car): give each its own number. Each
+            streams to its own address, and the Rally Tracker lets viewers switch between them.</small></label>
+        <label class="wide">Server address
+          <input data-k="url" placeholder="Empty: the address from the car's controller" autocomplete="off" spellcheck="false">
+          <small>Leave it empty: the car's controller gives the address (RallyDash's for this car, with the Camera service, or
+            one set in the controller's Settings › Live video). Or your own: rtsp://user:password@server:8554/path, or
+            srt://server:8890?streamid=publish:path:user:password.</small></label>
+        <label>Camera <select data-k="source"><option value="usb">USB webcam</option><option value="back">This phone's back camera</option><option value="front">This phone's front camera</option></select></label>
+        <label>Picture size <select data-k="res"><option value="640x360">640 × 360</option><option value="854x480">854 × 480</option><option value="1280x720">1280 × 720 (HD)</option><option value="1920x1080">1920 × 1080</option></select></label>
+        <label>Frames a second <select data-k="fps"><option>15</option><option>20</option><option>25</option><option>30</option></select></label>
+        <label>Bitrate, most (kbps) <input data-k="kbps" type="number" min="200" max="8000" step="100"></label>
+        <label>Bitrate, least (kbps) <input data-k="min_kbps" type="number" min="100" max="4000" step="50"></label>
+        <label>Keyframe every (s) <select data-k="keyframe_s"><option>1</option><option>2</option><option>3</option></select><small>1 s: viewers get a picture quickly</small></label>
+        <label class="check"><input type="checkbox" data-k="adaptive"> Adapt to the signal</label>
+      </div>
+      <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div>
+    </section>
+
+    <section class="card" data-card="when">
+      <h2>When it runs</h2>
+      <div class="grid">
+        <label class="wide">On <select data-k="mode">
+          <option value="always">Always (from when the phone starts)</option>
+          <option value="stage">With the stage: from Arm to the finish (trip meter)</option>
+          <option value="manual">Only when Start is pressed here</option></select></label>
+        <label>Keep going after the finish (s) <input data-k="stage_tail_s" type="number" min="0" max="600" step="5"></label>
+        <label class="check wide"><input type="checkbox" data-k="backoff"> Drop to the least bitrate while the controller has messages waiting to send (crew messages and tracking go first)</label>
+      </div>
+      <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div>
+    </section>
+
+    <section class="card" data-card="overlay">
+      <h2>Overlay</h2>
+      <label class="check"><input type="checkbox" data-k="overlay"> Show the car's data on the picture</label>
+      <div class="items" id="items"></div>
+      <div class="grid">
+        <label>Position <select data-k="pos"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
+        <label>Size <select data-k="size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></label>
+        <label class="wide">Car number or crew <input data-k="label" maxlength="40" placeholder="Empty: the vehicle name set on the controller"></label>
+      </div>
+      <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div>
+    </section>
+
+    <section class="card" data-card="record">
+      <h2>Recording</h2>
+      <div class="grid">
+        <label class="wide">What the camera does <select data-k="does">
+          <option value="controller">As set on the car's controller (Settings › Live video)</option>
+          <option value="stream">Stream live only</option>
+          <option value="record">Record to this phone only</option>
+          <option value="both">Stream live and record to this phone</option></select>
+          <small id="doing"></small></label>
+        <label>New file every (minutes) <input data-k="segment_min" type="number" min="1" max="60"></label>
+        <label>Keep free (MB) <input data-k="keep_free_mb" type="number" min="200" max="100000" step="100"><small>The oldest files are deleted to keep this much space</small></label>
+      </div>
+      <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div>
+      <ul class="files" id="files"></ul>
+    </section>
+
+    <section class="card" id="paircard">
+      <h2>Pairing</h2>
+      <div id="ctlpair"></div>
+      <div class="row"><button id="repair">Pair with the controller again</button></div>
+      <h2 style="margin-top:16px">Browser access</h2>
+      <label class="check"><input type="checkbox" id="webaccess"> Let other devices on the Wi-Fi open this page (each still has to be allowed here, on the camera phone)</label>
+      <div id="breq"></div>
+      <ul class="files" id="blist"></ul>
+    </section>
+
+    <section class="card" data-card="controller">
+      <h2>Controller</h2>
+      <p class="msg muted">The overlay's data comes from the car's controller, found on the car's Wi-Fi. Type its address only if it isn't found.</p>
+      <div class="grid">
+        <label class="wide">Controller's address <input data-k="controller" placeholder="Empty: find it automatically" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div>
+    </section>
+
+    <section class="card">
+      <h2>What happened</h2>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let S = null, loaded = false;
+
+function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+
+async function poll() {
+  try {
+    const r = await fetch('api/state', { cache: 'no-store' });
+    S = await r.json();
+    render();
+  } catch (_) {
+    setText($('state'), 'No connection to the camera phone');
+    $('pill').className = 'pill bad'; setText($('pill'), 'offline');
+  }
+  setTimeout(poll, 1000);
+}
+
+const NAMES = { off: 'Off', connecting: 'Connecting', live: 'Streaming', retrying: 'Reconnecting', error: 'Problem', ready: 'Ready', recording: 'Recording only' };
+
+function render() {
+  const s = S;
+  setText($('ver'), 'v' + s.version);
+  $('upd').hidden = !s.update;
+  if (s.update) { setText($('updv'), s.update.version); setText($('updhave'), s.version); }
+  const live = s.state === 'live';
+  $('pill').className = 'pill' + (live ? ' live' : s.state === 'error' ? ' bad' : '');
+  setText($('pill'), NAMES[s.state] || s.state);
+  $('recpill').hidden = !(s.rec && s.rec.on);
+  setText($('state'), NAMES[s.state] || s.state);
+  setText($('message'), s.message || '');
+  $('statuscard').className = 'card' + (live ? ' ok' : s.state === 'error' || s.state === 'retrying' ? ' bad' : '');
+  const on = s.state !== 'off';
+  $('start').disabled = on && !s.paused;
+  $('stop').disabled = !on;
+  setText($('rate'), live ? (s.kbps != null ? s.kbps + ' kbps' : '…') + (s.fps != null ? ' · ' + s.fps + ' fps' : '')
+    + (s.cap_kbps ? ' (most ' + s.cap_kbps + ')' : '') : '–');
+  const r = s.rec || {};
+  setText($('doing'), 'Now: ' + ({ stream: 'streaming live only', record: 'recording to this phone only', both: 'streaming live and recording' }[s.doing] || s.doing)
+    + (s.settings.does === 'controller' ? ', as the controller says' : ''));
+  setText($('rec'), (r.on ? 'Yes: ' + r.file : 'No') + ' · ' + r.files + ' files, ' + r.mb + ' MB' + (r.free_mb != null ? ' · ' + r.free_mb + ' MB free' : ''));
+  const c = s.controller || {};
+  setText($('ctl'), (c.ok ? 'Connected' + (c.address ? ' (' + c.address + ')' : '') : c.message || 'Not found')
+    + (c.backing_off ? ' · messages waiting: bitrate held down' : ''));
+  const d = s.device || {};
+  const src = (s.sources || []).find(x => x.id === s.settings.source);
+  setText($('camdev'), src ? (src.message || src.label) : s.settings.source);
+  setText($('phone'), [d.model, d.battery != null ? 'battery ' + d.battery + '%' + (d.charging ? ' (charging)' : '') : null,
+    d.battery_c != null ? d.battery_c + ' °C' : null, d.thermal && d.thermal !== 'normal' ? 'HOT: ' + d.thermal : null].filter(Boolean).join(' · '));
+  setText($('log'), (s.events || []).slice().reverse().join('\n'));
+  renderPair(s);
+  if (!loaded) { fill(s.settings); loaded = true; }
+}
+
+/* ------------------------------------------------ the picture: a still about once a second while running */
+function picture() {
+  const img = $('pv');
+  if (S && S.state !== 'off' && (S.streaming || (S.rec && S.rec.on))) {
+    const n = new Image();
+    n.onload = () => { img.src = n.src; img.hidden = false; $('pvmsg').hidden = true; setTimeout(picture, 1000); };
+    n.onerror = () => { setTimeout(picture, 1500); };
+    n.src = 'api/snapshot.jpg?t=' + Date.now();
+  } else {
+    img.hidden = true; $('pvmsg').hidden = false;
+    setTimeout(picture, 1500);
+  }
+}
+
+/* ------------------------------------------------ settings */
+function fields(card) { return [...card.querySelectorAll('[data-k]')]; }
+
+function fill(st) {
+  // the overlay's items as ticks, in the camera's order
+  const box = $('items');
+  if (!box.children.length) {
+    for (const [k, label] of Object.entries(S.items)) {
+      const l = document.createElement('label');
+      l.className = 'check';
+      l.innerHTML = '<input type="checkbox" data-item="' + k + '"> ' + label;
+      box.appendChild(l);
+    }
+  }
+  for (const el of document.querySelectorAll('[data-k]')) {
+    const v = st[el.dataset.k];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v == null ? '' : v;
+    el.classList.remove('dirty');
+  }
+  for (const el of box.querySelectorAll('[data-item]')) el.checked = (st.items || []).includes(el.dataset.item);
+}
+
+document.addEventListener('input', e => { if (e.target.dataset.k) e.target.classList.add('dirty'); });
+
+for (const card of document.querySelectorAll('[data-card]')) {
+  const btn = card.querySelector('[data-save]');
+  if (!btn) continue;
+  btn.onclick = async () => {
+    const out = {};
+    for (const el of fields(card)) {
+      out[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+    }
+    if (card.dataset.card === 'overlay') out.items = [...card.querySelectorAll('[data-item]')].filter(x => x.checked).map(x => x.dataset.item);
+    const msg = card.querySelector('.saved');
+    try {
+      const r = await fetch('api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
+      const j = await r.json();
+      msg.className = 'saved' + (r.ok ? '' : ' bad');
+      msg.textContent = j.message || (r.ok ? 'Saved' : 'Not saved');
+      if (r.ok) for (const el of fields(card)) el.classList.remove('dirty');
+    } catch (_) {
+      msg.className = 'saved bad'; msg.textContent = 'No connection to the camera phone';
+    }
+  };
+}
+
+async function cmd(c) {
+  try {
+    const r = await fetch('api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: c }) });
+    const j = await r.json();
+    setText($('message'), j.message || '');
+  } catch (_) {}
+}
+$('start').onclick = () => cmd('start');
+$('updbtn').onclick = async () => {
+  $('updbtn').disabled = true;
+  try {
+    const j = await (await fetch('api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+    setText($('updmsg'), j.message || '');
+  } catch (_) { setText($('updmsg'), 'No answer from the camera'); }
+  setTimeout(() => { $('updbtn').disabled = false; }, 5000);
+};
+$('stop').onclick = () => cmd('stop');
+
+async function files() {
+  try {
+    const list = await (await fetch('api/recordings', { cache: 'no-store' })).json();
+    const ul = $('files');
+    ul.innerHTML = '';
+    for (const f of list.slice(0, 50)) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = 'rec/' + encodeURIComponent(f.name);
+      a.textContent = f.name;
+      a.download = f.name;
+      const sz = document.createElement('span');
+      sz.textContent = f.recording ? 'recording…' : f.mb + ' MB';
+      li.append(a, sz);
+      ul.appendChild(li);
+    }
+    if (!list.length) ul.innerHTML = '<li class="muted">No recordings yet</li>';
+  } catch (_) {}
+  setTimeout(files, 15000);
+}
+
+/* ------------------------------------------------ pairing: with the controller, and browsers with this page */
+function renderPair(s) {
+  const c = s.controller || {};
+  const box = $('ctlpair');
+  let html;
+  if (c.pair_code) {
+    html = '<p>Waiting to be allowed on the controller. Check this code matches:</p><div class="paircode"></div>'
+      + '<p class="muted">On the controller phone: its RallyDash notification, Allow. Or on a paired dash or trip tablet: Settings › Pairing, Allow.</p>';
+  } else if (c.paired) {
+    html = '<p>Paired with the controller' + (c.paired_with ? ' at <b></b>' : '') + '.</p>';
+  } else {
+    html = '<p class="muted">Not paired with a controller yet: looking for one on the car\'s Wi-Fi.</p>';
+  }
+  if (box.dataset.h !== html + (c.pair_code || '') + (c.paired_with || '')) {
+    box.dataset.h = html + (c.pair_code || '') + (c.paired_with || '');
+    box.innerHTML = html;
+    const code = box.querySelector('.paircode'); if (code) code.textContent = c.pair_code;
+    const b = box.querySelector('b'); if (b) b.textContent = c.paired_with;
+  }
+}
+let pSig = '';
+async function pairLoad() {
+  let j;
+  try { j = await (await fetch('api/pairing/list', { cache: 'no-store' })).json(); } catch (_) { return; }
+  if (!j.ok) return;
+  $('webaccess').checked = !!j.web_access;
+  $('webaccess').disabled = !j.local;
+  $('repair').disabled = !j.local;
+  const sig = JSON.stringify([j.devices.map(d => d.id), j.pending.map(r => r.id), j.local]);
+  if (sig === pSig) return;
+  pSig = sig;
+  const req = $('breq'); req.innerHTML = '';
+  for (const r of j.pending) {
+    const d = document.createElement('div');
+    d.className = 'preq';
+    d.innerHTML = '<div><b></b> asks to open this page: allow it only if this code shows on it</div><div class="paircode"></div>'
+      + (j.local ? '<div class="row"><button class="primary" data-a="approve">Allow</button><button data-a="deny">Refuse</button></div>' : '');
+    d.querySelector('b').textContent = r.name + (r.ip ? ' (' + r.ip + ')' : '');
+    d.querySelector('.paircode').textContent = r.code;
+    d.querySelectorAll('button').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      await fetch('api/pairing/' + b.dataset.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id }) });
+      pSig = ''; pairLoad();
+    });
+    req.appendChild(d);
+  }
+  const ul = $('blist'); ul.innerHTML = '';
+  for (const d of j.devices) {
+    const li = document.createElement('li');
+    const a = document.createElement('span'); a.textContent = d.name + (d.ip ? ' · ' + d.ip : '');
+    li.appendChild(a);
+    if (j.local) {
+      const b = document.createElement('button'); b.textContent = 'Remove';
+      b.onclick = async () => { await fetch('api/pairing/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id }) }); pSig = ''; pairLoad(); };
+      li.appendChild(b);
+    }
+    ul.appendChild(li);
+  }
+}
+$('webaccess').onchange = async e => {
+  await fetch('api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ web_access: e.target.checked }) });
+  pSig = ''; pairLoad();
+};
+$('repair').onclick = () => cmd('repair');
+setInterval(pairLoad, 2000);
+setInterval(async () => {
+  try {
+    const j = await (await fetch('/api/pair/hello', { cache: 'no-store' })).json();
+    if (j && j.paired === false) location.replace('/pair?next=/');
+  } catch (_) {}
+}, 15000);
+
+poll();
+picture();
+files();
+pairLoad();
+</script>
+</body>
+</html>

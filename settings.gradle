@@ -1,0 +1,22 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        maven { url "https://jitpack.io" }      // usb-serial-for-android, RootEncoder
+    }
+}
+rootProject.name = 'RallyDash'
+include ':shared'      // the core: data, web server, pairing, finding the controller
+include ':controller'  // RallyDash Controller: the hidden phone that talks to the car and serves the screens
+include ':display'     // what the dash and trip apps share: the full-screen page from the controller
+include ':dash'        // RallyDash Dash: the driver's tablet
+include ':trip'        // RallyDash Trip: the co-driver's tablet, with the remote buttons
+include ':camera'      // RallyDash Camera: streams and records a USB webcam with the overlay

@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.library'
+}
+
+// What RallyDash Dash and RallyDash Trip share: the controller's page full screen over the car's Wi-Fi (found by
+// itself), pairing, the controller's key, the cover when it doesn't answer, the menu, and the remote buttons.
+android {
+    namespace 'uk.co.rallytracker.dash.display'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    api project(':shared')
+}

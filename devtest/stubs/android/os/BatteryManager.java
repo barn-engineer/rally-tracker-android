@@ -1,0 +1,1 @@
+package android.os; public class BatteryManager { public static final int BATTERY_PLUGGED_AC=1, BATTERY_PLUGGED_USB=2, BATTERY_PLUGGED_WIRELESS=4; public static final String EXTRA_LEVEL="", EXTRA_SCALE="", EXTRA_PLUGGED="", EXTRA_TEMPERATURE=""; }

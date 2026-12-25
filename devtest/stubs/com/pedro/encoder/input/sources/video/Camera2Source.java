@@ -1,0 +1,2 @@
+package com.pedro.encoder.input.sources.video; public final class Camera2Source extends VideoSource { public Camera2Source(android.content.Context c){}
+ protected boolean create(int w, int h, int f, int r){return true;} public void start(android.graphics.SurfaceTexture t){} public void stop(){} public void release(){} public boolean isRunning(){return false;} public final void switchCamera(){} }

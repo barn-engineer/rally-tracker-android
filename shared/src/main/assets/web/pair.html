@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pair with RallyDash</title>
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909; --bad: #FF5A4E; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); display: grid; place-items: center; padding: 20px;
+  font: 500 20px/1.4 "Barlow Condensed", "Arial Narrow", sans-serif; }
+main { width: min(560px, 100%); }
+h1 { font-size: 34px; font-weight: 600; margin: 0 0 6px; }
+p { margin: 8px 0; }
+.muted { color: var(--muted); }
+.bad { color: var(--bad); font-weight: 600; }
+label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 17px; margin: 16px 0 10px; }
+input { font: inherit; color: var(--ink); background: var(--panel); border: 2px solid var(--rule); padding: 8px 10px; min-height: 50px; }
+button { font: inherit; font-weight: 600; font-size: 24px; min-height: 60px; width: 100%; cursor: pointer;
+  background: var(--ink); color: var(--bg); border: 2px solid var(--ink); margin-top: 8px; }
+button.plain { background: none; color: var(--ink); border-color: var(--rule); font-size: 20px; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.code { font-size: clamp(64px, 18vw, 120px); font-weight: 600; letter-spacing: .08em; line-height: 1; margin: 18px 0 8px;
+  font-variant-numeric: tabular-nums; }
+ol { padding-left: 1.2em; margin: 8px 0; } li { margin: 4px 0; }
+.card { background: var(--surface); border-left: 3px solid var(--rule); padding: 12px 16px; margin-top: 14px; }
+.links { margin-top: 14px; font-size: 18px; } .links a { color: var(--ink); }
+label.check { flex-direction: row; align-items: center; gap: 12px; color: var(--ink); margin: 14px 0; }
+label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(--ink); }
+#nc { font-size: clamp(34px, 8vw, 60px); letter-spacing: .06em; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Pair with this car</h1>
+  <!-- 2.16.0: the RallyDash Dash or Trip app, while the controller is adding tablets: it joins by itself -->
+  <section id="joining" hidden>
+    <p>Joining <b id="jwhat">the controller</b> by itself: the controller is adding tablets, so no PIN is needed…</p>
+  </section>
+  <section id="ask" hidden>
+    <p>This device isn't paired with <b id="what">the controller</b> yet. Pairing is done once, so nobody else on the car's Wi-Fi can see or change anything.</p>
+    <label>Name for this device <input id="name" maxlength="40" autocomplete="off"></label>
+    <div id="pinbox">
+      <label>Admin PIN <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12"></label>
+      <p class="bad" id="pinmsg"></p>
+      <button id="gopin">Pair</button>
+      <div class="links"><a href="#" id="forgot">Forgot the PIN?</a> · <a href="#" id="nopin">No PIN? Ask to be allowed instead</a></div>
+    </div>
+    <button id="go" hidden>Ask to pair</button>
+  </section>
+  <section id="fresh" hidden>
+    <p>This controller is new. Enter the <b>setup code</b> shown on its screen (or in its notification), so this device can set it up.</p>
+    <label>Name for this device <input id="fname" maxlength="40" autocomplete="off"></label>
+    <label>Setup code <input id="scode" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456"></label>
+    <p class="bad" id="smsg"></p>
+    <button id="gosetup">Next</button>
+  </section>
+  <section id="setpin" hidden>
+    <p>Now choose the <b>admin PIN</b>: 6 to 12 digits. It pairs laptops and tablets with this controller, and is needed to change its settings.</p>
+    <label>Admin PIN <input id="npin1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
+    <label>Again <input id="npin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
+    <p class="bad" id="npmsg"></p>
+    <button id="gonpin">Set the PIN</button>
+  </section>
+  <section id="rec" hidden>
+    <p>Enter the recovery code (shown on the controller when the PIN was first set), and a new PIN.</p>
+    <label>Recovery code <input id="rcode" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX"></label>
+    <label>New admin PIN (6 to 12 digits) <input id="rpin1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
+    <label>Again <input id="rpin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
+    <p class="bad" id="rmsg"></p>
+    <button id="gorec">Set the new PIN</button>
+    <div class="links"><a href="#" id="back">Back</a></div>
+  </section>
+  <section id="newcode" hidden>
+    <p id="nctext"></p>
+    <div class="code" id="nc"></div>
+    <label class="check"><input type="checkbox" id="noted"> I've written it down</label>
+    <button id="cont" disabled>Continue</button>
+  </section>
+  <section id="wait" hidden>
+    <p>Check this code matches, then allow it:</p>
+    <div class="code" id="code">000000</div>
+    <div class="card" id="how"></div>
+    <p class="muted" id="waitmsg">Waiting…</p>
+    <button class="plain" id="cancel">Start again</button>
+  </section>
+  <section id="refused" hidden>
+    <p class="bad" id="refusedmsg"></p>
+    <button class="plain" id="retry">Try again</button>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const next = new URLSearchParams(location.search).get('next') || '/';
+let hello = null, reqId = null, timer = 0, joinTries = 0;
+
+function show(id) { for (const s of ['ask', 'wait', 'refused', 'rec', 'newcode', 'fresh', 'setpin', 'joining']) $(s).hidden = s !== id; }
+function go() { location.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/'); }
+
+const NAMES = { dash: 'Dash tablet', trip: 'Trip tablet', camera: 'Camera phone', display: 'Display', browser: 'Browser' };
+
+async function start() {
+  clearTimeout(timer);
+  try {
+    hello = await (await fetch('/api/pair/hello', { cache: 'no-store' })).json();
+  } catch (_) {
+    $('refusedmsg').textContent = "Can't reach it. Check this device is on the car's Wi-Fi.";
+    show('refused');
+    return;
+  }
+  if (hello.paired && !(hello.role !== 'camera' && hello.pin_set === false)) { go(); return; }
+  const camera = hello.role === 'camera';
+  $('title').textContent = camera ? 'Pair with this camera' : 'Pair with this car';
+  $('what').textContent = camera ? 'the camera phone' : (hello.vehicle ? hello.vehicle + "'s controller" : 'the controller');
+  if (hello.browser_refused) {
+    $('refusedmsg').textContent = camera
+      ? "Browser access is off on this camera. It can be switched on in the camera's control page on the camera phone itself."
+      : "Browser access is off on this controller, so only the RallyDash app can pair. It can be switched on in RallyDash's settings (Pairing), on the controller or a paired dash or trip tablet.";
+    show('refused');
+    return;
+  }
+  // the app joins by itself (it reloads the page when it has): give it a few seconds before asking for the PIN
+  if (hello.join_open && !hello.paired && joinTries++ < 2) {
+    $('jwhat').textContent = hello.vehicle ? hello.vehicle + "'s controller" : 'the controller';
+    show('joining');
+    timer = setTimeout(start, 6000);
+    return;
+  }
+  let saved = '';
+  try { saved = localStorage.getItem('rd_name') || ''; } catch (_) {}
+  $('name').value = $('fname').value = saved || NAMES[hello.as] || 'Display';
+  // a new controller (no admin PIN yet): the setup code from its screen, then this device sets the PIN
+  if (!camera && hello.pin_set === false) { show(hello.paired ? 'setpin' : 'fresh'); return; }
+  // the controller: pair with the admin PIN (the camera's own page: ask, and allow it on the camera)
+  $('pinbox').hidden = camera;
+  $('go').hidden = !camera;
+  $('forgot').hidden = !hello.recovery;
+  show('ask');
+}
+
+$('gopin').onclick = async () => {
+  const name = $('name').value.trim(), pin = $('pin').value.trim();
+  try { localStorage.setItem('rd_name', name); } catch (_) {}
+  if (!pin) { $('pinmsg').textContent = 'Enter the admin PIN.'; return; }
+  try {
+    const r = await fetch('/api/pair/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, pin }) });
+    const j = await r.json();
+    if (!r.ok) { $('pinmsg').textContent = j.message || 'Not paired'; $('pin').select(); return; }
+    $('pin').value = '';
+    go();
+  } catch (_) { $('pinmsg').textContent = "Can't reach it. Check this device is on the car's Wi-Fi."; }
+};
+$('pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('gopin').click(); });
+$('nopin').onclick = e => { e.preventDefault(); $('go').click(); };
+$('forgot').onclick = e => { e.preventDefault(); $('rmsg').textContent = ''; show('rec'); };
+$('back').onclick = e => { e.preventDefault(); show('ask'); };
+$('gorec').onclick = async () => {
+  const a = $('rpin1').value.trim(), b = $('rpin2').value.trim();
+  if (!/^\d{6,12}$/.test(a)) { $('rmsg').textContent = 'The new PIN must be 6 to 12 digits.'; return; }
+  if (a !== b) { $('rmsg').textContent = "The two PINs don't match."; return; }
+  try {
+    const r = await fetch('/api/pair/recover', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: $('rcode').value, pin: a, name: $('name').value.trim() }) });
+    const j = await r.json();
+    if (!r.ok) { $('rmsg').textContent = j.message || 'Not done'; return; }
+    $('rpin1').value = $('rpin2').value = $('rcode').value = '';
+    recovery(j.recovery, 'New PIN set, and this device is paired. The old recovery code no longer works: here is the new one.');
+  } catch (_) { $('rmsg').textContent = "Can't reach it."; }
+};
+$('cont').onclick = () => go();
+$('noted').onchange = e => { $('cont').disabled = !e.target.checked; };
+
+function recovery(code, text) {
+  $('nctext').textContent = text + ' Write it down, or photograph it, and keep it with the car\u2019s paperwork. If the PIN is ever forgotten, it sets a new one. It is shown only now.';
+  $('nc').textContent = code;
+  $('noted').checked = false;
+  $('cont').disabled = true;
+  show('newcode');
+}
+
+$('gosetup').onclick = async () => {
+  const name = $('fname').value.trim(), code = $('scode').value.replace(/\D/g, '');
+  try { localStorage.setItem('rd_name', name); } catch (_) {}
+  if (code.length !== 6) { $('smsg').textContent = 'The setup code is 6 digits, on the controller\u2019s screen.'; return; }
+  try {
+    const r = await fetch('/api/pair/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, code }) });
+    const j = await r.json();
+    if (!r.ok) { $('smsg').textContent = j.message || 'Not paired'; $('scode').select(); return; }
+    $('scode').value = '';
+    show('setpin');
+  } catch (_) { $('smsg').textContent = "Can't reach it. Check this device is on the car's Wi-Fi."; }
+};
+$('scode').addEventListener('keydown', e => { if (e.key === 'Enter') $('gosetup').click(); });
+$('gonpin').onclick = async () => {
+  const a = $('npin1').value.trim(), b = $('npin2').value.trim();
+  if (!/^\d{6,12}$/.test(a)) { $('npmsg').textContent = 'The PIN must be 6 to 12 digits.'; return; }
+  if (a !== b) { $('npmsg').textContent = "The two PINs don't match."; return; }
+  try {
+    const r = await fetch('/api/admin/first_pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: a }) });
+    const j = await r.json();
+    if (!r.ok) { $('npmsg').textContent = j.message || 'Not set'; return; }
+    $('npin1').value = $('npin2').value = '';
+    recovery(j.recovery, 'Admin PIN set. Here is the recovery code.');
+  } catch (_) { $('npmsg').textContent = "Can't reach it."; }
+};
+
+$('go').onclick = async () => {
+  const name = $('name').value.trim();
+  try { localStorage.setItem('rd_name', name); } catch (_) {}
+  try {
+    const r = await fetch('/api/pair/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+    const j = await r.json();
+    if (!r.ok) { $('refusedmsg').textContent = j.message || 'Not allowed'; show('refused'); return; }
+    reqId = j.request.id;
+    $('code').textContent = j.request.code;
+    $('how').innerHTML = hello.role === 'camera'
+      ? '<ol><li>On the camera phone\'s own screen, its control page shows the request.</li><li>Press <b>Allow</b> if the code matches.</li></ol>'
+      : '<ol><li>On the controller phone\'s screen (or its RallyDash notification): press <b>Allow</b>.</li>'
+        + '<li>Or on a device that is already paired: <b>Settings › Pairing</b>, then <b>Allow</b> (needs the admin PIN).</li></ol>';
+    $('waitmsg').textContent = 'Waiting…';
+    show('wait');
+    poll();
+  } catch (_) {
+    $('refusedmsg').textContent = "Can't reach it. Check this device is on the car's Wi-Fi.";
+    show('refused');
+  }
+};
+
+async function poll() {
+  if (!reqId) return;
+  try {
+    const j = await (await fetch('/api/pair/status?id=' + encodeURIComponent(reqId), { cache: 'no-store' })).json();
+    if (j.state === 'approved') { $('waitmsg').textContent = 'Paired'; setTimeout(go, 400); return; }
+    if (j.state === 'denied') { $('refusedmsg').textContent = 'Refused.'; show('refused'); return; }
+    if (j.state === 'expired') { $('refusedmsg').textContent = 'The request ran out of time (5 minutes).'; show('refused'); return; }
+  } catch (_) {
+    $('waitmsg').textContent = 'Lost the connection: still trying…';
+  }
+  timer = setTimeout(poll, 1000);
+}
+
+$('cancel').onclick = () => { reqId = null; start(); };
+$('retry').onclick = () => { reqId = null; start(); };
+start();
+</script>
+</body>
+</html>

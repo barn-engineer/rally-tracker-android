@@ -1,0 +1,2217 @@
+package dev;
+
+import uk.co.rallytracker.dash.core.*;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/**
+ * java dev.Tests <fixtures dir> [<pki dir with ca.pem, Secrets.h> <broker port>]
+ * Checks the app's core against what the Pi programs do with the same input, and the AWS upload against a broker
+ * that wants client certificates (as AWS IoT does).
+ */
+public final class Tests {
+    static int run, failed;
+
+    static Pairing.Device dev(String type) {
+        Pairing.Device d = new Pairing.Device();
+        d.type = type;
+        return d;
+    }
+
+    static void check(boolean ok, String what) {
+        run++;
+        if (!ok) {
+            failed++;
+            System.out.println("FAIL " + what);
+        }
+    }
+
+    static String read(File f) throws IOException {
+        return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+    }
+
+    static byte[] hex(String h) {
+        byte[] b = new byte[h.length() / 2];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(h.substring(2 * i, 2 * i + 2), 16);
+        return b;
+    }
+
+    /** The same JSON value, numbers equal to 2e-6 (the JSON writer keeps 6 decimals). */
+    static String same(Object a, Object b, String path) {
+        if (a instanceof Number && b instanceof Number) {
+            return Math.abs(((Number) a).doubleValue() - ((Number) b).doubleValue()) < 2e-6 ? null : path + ": " + a + " vs " + b;
+        }
+        if (a instanceof Map && b instanceof Map) {
+            Map<?, ?> x = (Map<?, ?>) a, y = (Map<?, ?>) b;
+            if (!x.keySet().equals(y.keySet())) return path + ": keys " + x.keySet() + " vs " + y.keySet();
+            for (Object k : x.keySet()) {
+                String r = same(x.get(k), y.get(k), path + "." + k);
+                if (r != null) return r;
+            }
+            return null;
+        }
+        if (a instanceof List && b instanceof List) {
+            List<?> x = (List<?>) a, y = (List<?>) b;
+            if (x.size() != y.size()) return path + ": length";
+            for (int i = 0; i < x.size(); i++) {
+                String r = same(x.get(i), y.get(i), path + "[" + i + "]");
+                if (r != null) return r;
+            }
+            return null;
+        }
+        return Objects.equals(a, b) ? null : path + ": " + a + " vs " + b;
+    }
+
+    public static void main(String[] a) throws Exception {
+        File fx = new File(a[0]);
+        decode(fx);
+        messages(fx);
+        trip(fx);
+        nmea(fx);
+        extGps();
+        motion();
+        simDrive();
+        obd();
+        runLogs();
+        batching();
+        events();
+        autoCal();
+        eventsWalking();
+        motionHandled();
+        fixFilter();
+        dashTiles();
+        statusLamps();
+        tripStages();
+        remoteButtons();
+        stageClear();
+        camera();
+        pairing();
+        autoJoin();
+        network();
+        tls();
+        adminPin();
+        registration();
+        setupAndSource();
+        secretsExtras();
+        outbox();
+        framer();
+        config();
+        manage();
+        sendLocation();
+        openApps();
+        locationOffMessagesGo();
+        videoFromController();
+        cameraDoes();
+        twoCameras();
+        cameraUpdate();
+        tripTools();
+        pacenotes();
+        if (a.length >= 3) aws(new File(a[1]), Integer.parseInt(a[2]));
+        if (a.length >= 5) {
+            upload(new File(a[1]), Integer.parseInt(a[3]), Integer.parseInt(a[4]));
+            layouts(new File(a[1]), Integer.parseInt(a[3]), Integer.parseInt(a[4]));
+            apps(new File(a[1]), Integer.parseInt(a[3]), Integer.parseInt(a[4]));
+        }
+        if (a.length >= 6) clientCertAlwaysSent(new File(a[1]), Integer.parseInt(a[5]));
+        System.out.println(run + " checks, " + failed + " failed");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    @SuppressWarnings("unchecked")
+    static void decode(File fx) throws IOException {
+        List<Object> all = (List<Object>) Json.parse(read(new File(fx, "decode.json")));
+        for (Object o : all) {
+            Map<String, Object> c = (Map<String, Object>) o;
+            byte[] b = hex((String) c.get("hex"));
+            int lb = ((Number) c.get("launch_byte")).intValue();
+            Map<String, Object> d = Speeduino.decode(b, ((Number) c.get("squirts")).intValue(), lb);
+            // the same as pidash's decode for everything pidash has (RallyDash adds the status bytes)
+            String diff = same(only(Json.parse(Json.write(d)), c.get("decoded")), c.get("decoded"), "decode");
+            check(diff == null, String.valueOf(diff));
+            check(Speeduino.plausible(b) == (Boolean) c.get("plausible"), "plausible " + c.get("hex"));
+        }
+    }
+
+    /** got, keeping only the keys want has (at every level). */
+    @SuppressWarnings("unchecked")
+    static Object only(Object got, Object want) {
+        if (!(got instanceof Map) || !(want instanceof Map)) return got;
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : ((Map<String, Object>) got).entrySet()) {
+            if (((Map<String, Object>) want).containsKey(e.getKey())) out.put(e.getKey(), only(e.getValue(), ((Map<String, Object>) want).get(e.getKey())));
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    static void messages(File fx) throws IOException {
+        List<Object> all = (List<Object>) Json.parse(read(new File(fx, "messages.json")));
+        for (Object o : all) {
+            Map<String, Object> m = (Map<String, Object>) o;
+            Fix f = new Fix(((Number) m.get("ms")).longValue(), ((Number) m.get("lat")).doubleValue(),
+                    ((Number) m.get("lon")).doubleValue(), ((Number) m.get("speed_ms")).doubleValue(),
+                    m.get("course") == null ? null : ((Number) m.get("course")).doubleValue(),
+                    m.get("alt") == null ? null : ((Number) m.get("alt")).doubleValue(),
+                    m.get("sats") == null ? null : ((Number) m.get("sats")).intValue(),
+                    m.get("hdop") == null ? null : ((Number) m.get("hdop")).doubleValue());
+            List<String> extra = new ArrayList<>();
+            for (Object x : (List<Object>) m.get("extra")) extra.add((String) x);
+            String got = Tracker.message(f, (String) m.get("ecu"), extra);
+            check(got.equals(m.get("expect")), "message\n  got    " + got + "\n  pitrack " + m.get("expect"));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static void trip(File fx) throws IOException {
+        Map<String, Object> t = (Map<String, Object>) Json.parse(read(new File(fx, "trip.json")));
+        File tmp = File.createTempFile("trip", ".json");
+        tmp.delete();
+        Trip trip = new Trip(new Config(), tmp, null);
+        for (Object o : (List<Object>) t.get("fixes")) {
+            Map<String, Object> f = (Map<String, Object>) o;
+            trip.feed(new Fix(((Number) f.get("ms")).longValue(), ((Number) f.get("lat")).doubleValue(),
+                    ((Number) f.get("lon")).doubleValue(), ((Number) f.get("speed_ms")).doubleValue(), null, null,
+                    ((Number) f.get("sats")).intValue(), ((Number) f.get("hdop")).doubleValue()));
+        }
+        double want = ((Number) t.get("total_m")).doubleValue();
+        check(Math.abs(trip.total() - want) < 1e-6, "trip total " + trip.total() + " vs pitrip " + want);
+        // kept across a restart
+        trip.save();
+        Trip again = new Trip(new Config(), tmp, null);
+        check(Math.abs(again.total() - want) < 1e-6, "trip total after a restart " + again.total());
+        tmp.delete();
+    }
+
+    /** The admin PIN: hashed, checked, an older plain PIN still works, the recovery code. */
+    /** Registering with a code: the code's form, the certificate request (signed with the phone's own key), sending it. */
+    static void registration() throws Exception {
+        check(Registration.normCode(" abcd-efgh jkmn ").equals("ABCDEFGHJKMN"), "code typed with spaces and dashes");
+        check(Registration.plausible("ABCD-EFGH-JKMN") && !Registration.plausible("ABCD-EFGH") && !Registration.plausible(null), "code length");
+        Registration.Request r = Registration.newRequest();
+        check(r.csrPem.startsWith("-----BEGIN CERTIFICATE REQUEST-----") && r.keyPem.startsWith("-----BEGIN PRIVATE KEY-----"), "PEM forms");
+        // the request: SEQUENCE { info, algorithm, BIT STRING signature }; the signature checks with the key inside
+        byte[] der = Base64.getDecoder().decode(r.csrPem.replaceAll("-----[A-Z ]+-----|\\s", ""));
+        int[] p = {0};
+        int[] outer = tlv(der, p);
+        int infoStart = p[0];
+        int[] info = tlv(der, p);
+        p[0] = info[1] + info[2];
+        byte[] infoBytes = Arrays.copyOfRange(der, infoStart, info[1] + info[2]);
+        int[] alg = tlv(der, p);
+        p[0] = alg[1] + alg[2];
+        int[] sig = tlv(der, p);
+        byte[] sigBytes = Arrays.copyOfRange(der, sig[1] + 1, sig[1] + sig[2]);
+        java.security.Signature v = java.security.Signature.getInstance("SHA256withECDSA");
+        v.initVerify(r.keys.getPublic());
+        v.update(infoBytes);
+        check(outer[0] == 0x30 && v.verify(sigBytes), "the request is signed with this phone's key");
+        check(Certs.key(r.keyPem).getAlgorithm().equals("EC"), "the key loads for the tracker");
+        // sending: a stand-in service
+        final String[] got = new String[1];
+        Http svc = new Http("reg-test", 0, (q, res) -> {
+            got[0] = q.text();
+            Map<String, Object> b = Json.parseObject(q.text());
+            if (!"ABCDEFGHJKMN".equals(Json.str(b, "code", ""))) res.json(404, Json.obj("ok", false, "message", "wrong code"));
+            else res.json(200, Json.obj("ok", true, "thing_name", "veh-x"));
+        });
+        svc.bindAndStart();
+        String url = "http://127.0.0.1:" + svc.port() + "/register";
+        Map<String, Object> ok = Registration.send(url, "abcd-efgh-jkmn", r, "test");
+        check(Boolean.TRUE.equals(ok.get("ok")) && got[0].contains("CERTIFICATE REQUEST") && !got[0].contains("PRIVATE"), "sent code and request, never the key");
+        Map<String, Object> no = Registration.send(url, "ZZZZ-ZZZZ-ZZZZ", r, "test");
+        check(Boolean.FALSE.equals(no.get("ok")) && "wrong code".equals(no.get("message")), "a refusal comes back as a message");
+        boolean refused = false;
+        try { Registration.send("http://example.com/register", "ABCDEFGHJKMN", r, "test"); } catch (IOException e) { refused = true; }
+        check(refused, "plain http only to this device");
+        svc.shutdown();
+    }
+
+    /** One DER item at p: {tag, start of contents, length}; p moves to the contents. */
+    static int[] tlv(byte[] d, int[] p) {
+        int tag = d[p[0]++] & 0xff, n = d[p[0]++] & 0xff;
+        if (n >= 0x80) {
+            int k = n & 0x7f;
+            n = 0;
+            for (int i = 0; i < k; i++) n = (n << 8) | (d[p[0]++] & 0xff);
+        }
+        return new int[]{tag, p[0], n};
+    }
+
+    /** The beacon reaches the car's Wi-Fi, and this phone's hotspot; mobile data's interfaces are left out. */
+    static void network() throws Exception {
+        java.util.List<java.net.InetAddress> t = Beacon.targets();
+        check(!t.isEmpty() && t.get(0).getHostAddress().equals("255.255.255.255"), "beacon: the plain broadcast first: " + t);
+        check(t.size() == new java.util.HashSet<>(t).size(), "beacon: each address once");
+        for (String n : new String[]{"rmnet_data0", "rmnet0", "ccmni1", "v4-rmnet_data0", "clat4", "tun0", "ppp0", "dummy0"})
+            check(Beacon.mobile(n), "not the car's network: " + n);
+        for (String n : new String[]{"wlan0", "wlan1", "swlan0", "ap0", "softap0", "eth0"})
+            check(!Beacon.mobile(n), "the car's network: " + n);
+    }
+
+    static void adminPin() {
+        String h = AdminPin.hash("123456");
+        check(AdminPin.isHash(h) && !h.contains("123456"), "kept hashed: " + h);
+        check(AdminPin.verify(h, "123456") && !AdminPin.verify(h, "123457") && !AdminPin.verify(h, ""), "checked");
+        check(!AdminPin.hash("123456").equals(h), "salted: a different hash each time");
+        check(AdminPin.verify("4321", "4321") && !AdminPin.verify("4321", "1234"), "an older version's plain PIN still works");
+        check(AdminPin.valid("123456") && AdminPin.valid("123456789012") && !AdminPin.valid("12345") && !AdminPin.valid("1234567890123")
+                && !AdminPin.valid("12a456"), "6 to 12 digits");
+        String r = AdminPin.newRecovery();
+        check(r.matches("[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}") && !r.matches(".*[01IOL].*"), "recovery code " + r);
+        String rh = AdminPin.hash(AdminPin.normRecovery(r));
+        check(AdminPin.verify(rh, AdminPin.normRecovery(r.toLowerCase().replace("-", " "))), "recovery code typed in lower case with spaces");
+        Config c = new Config();
+        c.apply(Json.obj("admin_pin", "654321"), true);
+        check(AdminPin.isHash(c.adminPin) && AdminPin.verify(c.adminPin, "654321"), "settings hash a PIN typed in");
+        Config again = new Config();
+        again.apply(c.toMap(true), true);
+        check(again.adminPin.equals(c.adminPin), "a hash kept as it is");
+        check(!c.toMap(false).containsKey("admin_pin") && Boolean.TRUE.equals(c.toMap(false).get("admin_pin_set")), "never sent to pages");
+        check(new Config().webAccess, "browser access on to start with");
+    }
+
+    /** HTTPS: the controller's own certificate, an app pinned to its key, a wrong key refused, renewal keeps the key. */
+    static void tls() throws Exception {
+        File f = File.createTempFile("tls", ".p12");
+        f.delete();
+        long now = System.currentTimeMillis(), day = 86_400_000L;
+        Tls old = Tls.load(f, "Micra", now - 700 * day);           // made nearly two years ago
+        Tls t = Tls.load(f, "Micra", now);
+        check(t.pin().equals(old.pin()), "renewed with the same key: same pin");
+        check(t.certificate().getNotAfter().getTime() > now + 700 * day && old.certificate().getNotAfter().getTime() < now + 40 * day,
+                "renewed: valid two more years (was " + old.certificate().getNotAfter() + ")");
+        t.certificate().checkValidity();
+        t.certificate().verify(t.certificate().getPublicKey());
+        check(t.certificate().getSubjectX500Principal().getName().contains("RallyDash Micra"), "named: " + t.certificate().getSubjectX500Principal());
+        check(Tls.load(f, "Micra").pin().equals(t.pin()), "loaded again: same pin");
+        Http h = new Http("tls-test", 0, (q, r) -> r.json(200, Json.obj("ok", true, "secure", q.secure, "local", q.local())));
+        h.tls(t.context());
+        h.bindAndStart();
+        int port = h.port();
+        // pinned to the right key
+        javax.net.ssl.HttpsURLConnection c = (javax.net.ssl.HttpsURLConnection) new java.net.URL("https://127.0.0.1:" + port + "/x").openConnection();
+        Tls.Seen seen = new Tls.Seen();
+        c.setSSLSocketFactory(Tls.pinned(t.pin(), seen));
+        c.setHostnameVerifier(Tls.ANY_HOST);
+        String body = new String(Files.readAll(c.getInputStream()), "UTF-8");
+        check(c.getResponseCode() == 200 && body.contains("\"secure\":true"), "https with the pinned key: " + body);
+        check(t.pin().equals(seen.pin), "the key seen is reported");
+        // first use (not paired yet): accepted, and the key reported to remember
+        c = (javax.net.ssl.HttpsURLConnection) new java.net.URL("https://127.0.0.1:" + port + "/x").openConnection();
+        Tls.Seen first = new Tls.Seen();
+        c.setSSLSocketFactory(Tls.pinned(null, first));
+        c.setHostnameVerifier(Tls.ANY_HOST);
+        check(c.getResponseCode() == 200 && t.pin().equals(first.pin), "first use: accepted, key noted");
+        // another key: refused
+        File f2 = File.createTempFile("tls2", ".p12");
+        f2.delete();
+        String other = Tls.load(f2, "Impostor").pin();
+        c = (javax.net.ssl.HttpsURLConnection) new java.net.URL("https://127.0.0.1:" + port + "/x").openConnection();
+        c.setSSLSocketFactory(Tls.pinned(other, null));
+        c.setHostnameVerifier(Tls.ANY_HOST);
+        boolean refused = false;
+        try { c.getResponseCode(); } catch (javax.net.ssl.SSLException e) { refused = true; }
+        check(refused, "a different key is refused");
+        // plain http from this device itself is still served (the phone's own screen)
+        java.net.HttpURLConnection p = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + port + "/x").openConnection();
+        body = new String(Files.readAll(p.getInputStream()), "UTF-8");
+        check(body.contains("\"secure\":false") && body.contains("\"local\":true"), "plain http on this device: " + body);
+        // Android's way: the first byte is only peeked (left on the socket), and TLS layered on the untouched socket.
+        // A stand-in peeker (desktop Java can't peek) says what the test client is about to send.
+        final boolean[] tlsNext = {true};
+        Http.PEEK = (s, ms) -> tlsNext[0] ? 0x16 : 'G';
+        try {
+            c = (javax.net.ssl.HttpsURLConnection) new java.net.URL("https://127.0.0.1:" + port + "/x").openConnection();
+            c.setSSLSocketFactory(Tls.pinned(t.pin(), null));
+            c.setHostnameVerifier(Tls.ANY_HOST);
+            body = new String(Files.readAll(c.getInputStream()), "UTF-8");
+            check(body.contains("\"secure\":true"), "Android path: https on an unread socket: " + body);
+            tlsNext[0] = false;
+            p = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + port + "/x").openConnection();
+            body = new String(Files.readAll(p.getInputStream()), "UTF-8");
+            check(body.contains("\"secure\":false"), "Android path: plain http, nothing lost: " + body);
+        } finally {
+            Http.PEEK = null;
+        }
+        h.shutdown();
+        check(Tls.shortPin(t.pin()).matches("([0-9A-F]{2}:){7}[0-9A-F]{2}"), "short pin " + Tls.shortPin(t.pin()));
+        f.delete();
+        f2.delete();
+    }
+
+    /** Pairing: ask, show the code, allow, the key once, checked by hash, kept, removed; refusals. */
+    @SuppressWarnings("unchecked")
+    static void pairing() throws Exception {
+        File f = File.createTempFile("pairing", ".json");
+        f.delete();
+        Pairing pr = new Pairing(f);
+        Map<String, Object> rq = pr.request("Trip tablet", "trip", "192.168.8.20");
+        String id = (String) rq.get("id"), code = (String) rq.get("code");
+        check(code.matches("\\d{6}"), "a 6-digit code: " + code);
+        check("waiting".equals(pr.status(id).get("state")) && pr.pending().size() == 1
+                && code.equals(pr.pending().get(0).get("code")), "waiting, listed with its code");
+        check(pr.check("not-a-real-key-at-all", null) == null, "an unknown key is refused");
+        pr.approve(id);
+        Map<String, Object> st = pr.status(id);
+        String token = (String) st.get("token");
+        check("approved".equals(st.get("state")) && token != null && token.length() >= 40, "approved, with a key");
+        check("expired".equals(pr.status(id).get("state")), "the key is given only once");
+        Pairing.Device d = pr.check(token, "192.168.8.21");
+        check(d != null && d.type.equals("trip") && d.name.equals("Trip tablet") && "192.168.8.21".equals(d.ip), "the key lets it in: " + (d == null ? null : d.name));
+        check(!Files.read(f).contains(token) && Files.read(f).contains(d.hash), "only the key's hash is kept");
+        Pairing again = new Pairing(f);
+        check(again.check(token, null) != null && again.devices().size() == 1, "kept in pairing.json");
+        // a second request from the same address replaces the first; refused requests say so
+        String a1 = (String) pr.request("Laptop", "browser", "192.168.8.30").get("id");
+        String a2 = (String) pr.request("Laptop", "browser", "192.168.8.30").get("id");
+        check(pr.pending().size() == 1 && "expired".equals(pr.status(a1).get("state")), "asking again replaces the earlier request");
+        pr.deny(a2);
+        check("denied".equals(pr.status(a2).get("state")), "refused");
+        boolean bad = false;
+        try { pr.request("x", "spaceship", "1.2.3.4"); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "unknown device type refused");
+        bad = false;
+        try { pr.approve("nope"); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "approving a request that isn't there");
+        for (int i = 0; i < 8; i++) pr.request("d" + i, "browser", "10.0.0." + i);
+        bad = false;
+        try { pr.request("one too many", "browser", "10.0.1.1"); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "at most 8 waiting at once");
+        // the key from a header, the cookie, or ?pair=
+        Http.Request q = new Http.Request();
+        q.headers.put("cookie", "theme=night; rd_pair=" + token + "; x=1");
+        check(token.equals(Pairing.token(q)), "key from the cookie");
+        q.headers.put(Pairing.HEADER, "abc");
+        check("abc".equals(Pairing.token(q)), "the app header comes first");
+        // types: the camera app, the display app (by which page server), anything else a browser
+        Http.Request cam = new Http.Request();
+        cam.headers.put(Pairing.APP_HEADER, "camera");
+        Http.Request disp = new Http.Request();
+        disp.headers.put("user-agent", "Mozilla/5.0 (Linux; Android 14) Chrome/131 RallyDashDisplay/2.0.0");
+        Http.Request br = new Http.Request();
+        br.headers.put("user-agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/131");
+        check(Engine.typeOf(cam, "dash").equals("camera") && Engine.typeOf(disp, "trip").equals("trip")
+                && Engine.typeOf(disp, "dash").equals("dash") && Engine.typeOf(br, "trip").equals("browser"), "device types");
+        check(Pairing.cookie("k").contains("rd_pair=k") && Pairing.cookie("k").contains("HttpOnly"), "the cookie");
+        Map<String, Object> counts = pr.counts();
+        check(Integer.valueOf(1).equals(counts.get("trip")), "counts by type: " + counts);
+        check(pr.remove(d.id) && pr.check(token, null) == null, "removed: the key no longer works");
+        f.delete();
+    }
+
+    /** 2.16.0: tablets joining by themselves, the kiosk setting, and the Wi-Fi QR code. */
+    static void autoJoin() throws Exception {
+        File f = File.createTempFile("pairauto", ".json");
+        f.delete();
+        Pairing pr = new Pairing(f);
+        String auto = pr.addAuto("Trip tablet · SM-T510", "trip", "192.168.8.40");
+        String pin = pr.add("Dash tablet", "dash", "192.168.8.41");
+        check(pr.check(auto, null).auto && !pr.check(pin, null).auto, "joined by itself: marked (it can't reset the PIN)");
+        Pairing again = new Pairing(f);
+        check(again.check(auto, null).auto && !again.check(pin, null).auto, "the mark is kept in pairing.json");
+        check(pr.devices().stream().anyMatch(d -> Boolean.TRUE.equals(d.get("auto")) && "trip".equals(d.get("type"))), "shown in Settings › Pairing");
+        f.delete();
+        check(Engine.tabletApp("dash") && Engine.tabletApp("trip") && Engine.tabletApp("display")
+                && !Engine.tabletApp("camera") && !Engine.tabletApp("browser"), "only the Dash and Trip apps join by themselves");
+        Config c = new Config();
+        check(c.autoJoin && c.tabletKiosk && c.wifiSsid.isEmpty(), "joining by themselves and kiosk mode: on to start with");
+        check(Engine.wifiQr(c) == null, "no Wi-Fi QR without the network's name");
+        c.apply(Json.obj("wifi_ssid", "RallyDash 51", "wifi_password", "pa;ss:wo,rd\\x", "auto_join", false, "tablet_kiosk", false), true);
+        check(!c.autoJoin && !c.tabletKiosk, "both can be switched off");
+        String q = Engine.wifiQr(c);
+        check("WIFI:T:WPA;S:RallyDash 51;P:pa\\;ss\\:wo\\,rd\\\\x;;".equals(q), "Wi-Fi QR, with ; : , \\ escaped: " + q);
+        c.apply(Json.obj("wifi_password", ""), true);
+        check("WIFI:T:nopass;S:RallyDash 51;;".equals(Engine.wifiQr(c)), "an open network");
+        Config back = new Config();
+        back.apply(c.toMap(true), true);
+        check("RallyDash 51".equals(back.wifiSsid) && !back.autoJoin && !back.tabletKiosk, "kept in the settings");
+    }
+
+    /** A pretend camera phone: records what the camera engine asks of it. */
+    static final class FakeCam implements CamEngine.Platform {
+        final List<String> calls = new ArrayList<>();
+        final File dir;
+        boolean openOk = true;
+        Map<String, Object> overlay;
+        int overlays;
+        FakeCam(File dir) { this.dir = dir; }
+        public boolean open(CamEngine.Settings s) { calls.add("open " + s.source + " " + s.width + "x" + s.height); return openOk; }
+        public void close() { calls.add("close"); }
+        public void startStream(String url) { calls.add("stream " + url); }
+        public void stopStream() { calls.add("stopstream"); }
+        public void startRecord(File f) { calls.add("record " + f.getName()); try { f.createNewFile(); } catch (IOException e) { throw new RuntimeException(e); } }
+        public void stopRecord() { calls.add("stoprecord"); }
+        public void setMaxBitrate(int bps) { calls.add("bitrate " + bps); }
+        public void setOverlay(Map<String, Object> o) { overlay = o; overlays++; }
+        public byte[] snapshot() { return null; }
+        public List<Map<String, Object>> sources() { return new ArrayList<>(); }
+        public Map<String, Object> device() { return Json.obj("battery", 80); }
+        public File filesDir() { return dir; }
+        public File recordDir() { return new File(dir, "rec"); }
+        String base;
+        Map<String, Object> offered = Json.obj();
+        int offers;
+        public String controllerBase() { return base; }
+        public void offerUpdate(Map<String, Object> u) { offered = u; offers++; }
+        public java.io.InputStream asset(String name) throws IOException { throw new IOException("none"); }
+        public String lastError() { return "no camera"; }
+        boolean has(String c) { return calls.contains(c); }
+        String last() { return calls.isEmpty() ? "" : calls.get(calls.size() - 1); }
+    }
+
+    /** The camera phone: on and off by mode, reconnecting, bitrate held down, files, settings, the overlay. */
+    @SuppressWarnings("unchecked")
+    static void camera() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("cam").toFile();
+        FakeCam fc = new FakeCam(dir);
+        CamEngine ce = new CamEngine(fc);
+        String url = "rtsp://pistream:secret@rally-tracker.co.uk:8554/cam";
+        ce.change(Json.obj("url", url, "does", "both", "segment_min", 1, "keep_free_mb", 200));
+        ce.tick(100);
+        check(fc.has("open usb 1280x720") && fc.has("stream " + url) && fc.calls.stream().anyMatch(x -> x.startsWith("record cam-"))
+                && fc.has("bitrate 1500000"), "always: opens, streams, records: " + fc.calls);
+        check("connecting".equals(ce.status().get("state")), "connecting");
+        ce.connected();
+        check("live".equals(ce.status().get("state")), "live");
+        // the signal drops: try again after 2 s, then 4 s
+        ce.failed("timeout", false);
+        check(fc.last().equals("stopstream") && Math.abs(ce.retryAt() - 102) < 0.01, "retry in 2 s: " + ce.retryAt());
+        fc.calls.clear();
+        ce.tick(101);
+        check(!fc.calls.stream().anyMatch(x -> x.startsWith("stream ")), "waits for the retry");
+        ce.tick(102.1);
+        check(fc.has("stream " + url), "retried");
+        ce.failed("timeout", false);
+        check(Math.abs(ce.retryAt() - 106.1) < 0.01, "then 4 s: " + ce.retryAt());
+        ce.tick(107);
+        ce.connected();
+        // messages waiting at the controller: hold the bitrate at the lowest, then back up
+        fc.calls.clear();
+        ce.setFeed(Json.obj("queue", 3), 107, "http://x");
+        ce.tick(107.5);
+        check(fc.has("bitrate 300000"), "held down while messages wait: " + fc.calls);
+        ce.setFeed(Json.obj("queue", 0), 108, "http://x");
+        ce.tick(108.5);
+        check(fc.last().equals("bitrate 1500000"), "back up when they've gone: " + fc.calls);
+        // a new file each minute
+        fc.calls.clear();
+        ce.tick(160.6);
+        check(fc.calls.size() >= 2 && fc.calls.get(0).equals("stoprecord") && fc.calls.get(1).startsWith("record cam-"), "new file: " + fc.calls);
+        // a changed resolution reopens the camera
+        fc.calls.clear();
+        ce.change(Json.obj("res", "854x480"));
+        ce.tick(161);
+        check(fc.calls.indexOf("close") >= 0 && fc.calls.contains("open usb 854x480"), "reopened: " + fc.calls);
+        // stop (any mode) and start
+        ce.command("stop");
+        fc.calls.clear();
+        ce.tick(162);
+        check(fc.has("close") && "off".equals(ce.status().get("state")), "stopped: " + fc.calls);
+        ce.command("start");
+        ce.tick(163);
+        check(fc.calls.contains("open usb 854x480"), "started again");
+        // stage mode: on while armed or running, and 30 s after the finish
+        ce.change(Json.obj("mode", "stage"));
+        Map<String, Object> idle = Json.obj("queue", 0, "stage", Json.obj("state", "idle"));
+        ce.setFeed(idle, 170, "x");
+        ce.tick(170);
+        check("off".equals(ce.status().get("state")), "stage mode, no stage: off");
+        ce.setFeed(Json.obj("queue", 0, "stage", Json.obj("state", "running", "elapsed_s", 12.3)), 180, "x");
+        ce.tick(180);
+        check(!"off".equals(ce.status().get("state")), "on in the stage");
+        ce.setFeed(Json.obj("queue", 0, "stage", Json.obj("state", "stopped")), 200, "x");
+        ce.tick(200);
+        ce.setFeed(Json.obj("queue", 0, "stage", Json.obj("state", "stopped")), 225, "x");
+        ce.tick(225);
+        boolean tailOn = !"off".equals(ce.status().get("state"));
+        ce.setFeed(Json.obj("queue", 0, "stage", Json.obj("state", "stopped")), 231, "x");
+        ce.tick(231);
+        check(tailOn && "off".equals(ce.status().get("state")), "30 s after the finish, then off");
+        // no camera: an error, tried again in 5 s
+        ce.change(Json.obj("mode", "always"));
+        fc.openOk = false;
+        fc.calls.clear();
+        ce.tick(240);
+        ce.tick(242);
+        check("error".equals(ce.status().get("state")) && fc.calls.stream().filter(x -> x.startsWith("open")).count() == 1,
+                "camera missing: error, tried again later: " + fc.calls);
+        fc.openOk = true;
+        ce.tick(245.5);
+        // settings: bad values refused, the password never shown
+        boolean bad = false;
+        try { ce.change(Json.obj("url", "http://nope")); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "a web address refused");
+        Map<String, Object> st = (Map<String, Object>) ce.status().get("settings");
+        check("rtsp://pistream:••••@rally-tracker.co.uk:8554/cam".equals(st.get("url")), "password hidden: " + st.get("url"));
+        ce.change(Json.obj("url", st.get("url"), "label", "Car 42"));
+        check(ce.settings().url.equals(url), "hidden password left as it was");
+        check(CamEngine.hidePassword("srt://h:8890?streamid=publish:cam:pistream:pw").equals("srt://h:8890?streamid=publish:cam:pistream:••••"), "srt password hidden");
+        // the overlay, from the controller's feed
+        ce.setFeed(Json.obj("queue", 0, "speed", 63.0, "speed_unit", "mph", "rpm", 6400, "rev_scale", 8000, "shift_rpm", 6200,
+                "shift_start", 5500, "dist_unit", "miles", "inter_m", 3218.7, "local", "14:02:11", "vehicle", "Micra",
+                "g", Json.obj("long_g", -0.8, "lat_g", 0.4),
+                "stage", Json.obj("state", "running", "name", "SS3 Sweet Lamb", "elapsed_s", 184.56, "togo_m", 4023.4)), 250, "x");
+        int before = fc.overlays;
+        ce.tick(250);
+        Map<String, Object> o = fc.overlay;
+        check(o != null && "63".equals(o.get("speed")) && Boolean.TRUE.equals(o.get("shift")) && "SS3 Sweet Lamb".equals(o.get("stage_name"))
+                && "3:04.6".equals(o.get("stage_time")) && "2.50 mi".equals(o.get("togo")) && "Car 42".equals(o.get("label"))
+                && "14:02:11".equals(o.get("clock")) && Math.abs(((Number) o.get("rpm_frac")).doubleValue() - 0.8) < 0.001, "overlay: " + o);
+        ce.tick(250.5);
+        check(fc.overlays == before + 1, "not drawn again when nothing changed");
+        ce.tick(254);
+        check(Boolean.TRUE.equals(fc.overlay.get("offline")) && fc.overlay.get("speed") == null, "controller gone: OFFLINE, no frozen numbers: " + fc.overlay);
+        // recordings: oldest deleted to keep space free (never the newest two)
+        File rd = fc.recordDir();
+        for (int i = 0; i < 4; i++) new File(rd, "cam-2026010" + i + "-000000.mp4").createNewFile();
+        ce.change(Json.obj("keep_free_mb", 100000));
+        ce.keepFree(rd);
+        File[] left = rd.listFiles();
+        check(left != null && left.length == 2, "oldest deleted, newest two kept: " + Arrays.toString(left));
+        // the overlay draws (through a painter that counts) and leaves out what it has no data for
+        final int[] texts = {0};
+        uk.co.rallytracker.dash.core.OverlayArt.Painter cnt = new uk.co.rallytracker.dash.core.OverlayArt.Painter() {
+            public void rect(float x, float y, float w, float h, int c, float r) {}
+            public void text(String t, float x, float b, float sz, int c, boolean bold, int al) { texts[0]++; check(x >= 0 && x <= 1280 && sz > 0, "text in the band: " + t + " at " + x); }
+            public float width(String t, float sz, boolean bold) { return t.length() * sz * 0.5f; }
+            public void circle(float x, float y, float r, int c, boolean f, float st) {}
+            public void line(float a1, float b1, float a2, float b2, int c, float st) {}
+        };
+        uk.co.rallytracker.dash.core.OverlayArt.draw(cnt, o, 1280, uk.co.rallytracker.dash.core.OverlayArt.height(1280, 720, "m"));
+        check(texts[0] >= 9, "overlay drew its items: " + texts[0]);
+        check(CamEngine.clockTime(3725) .equals("1:02:05") && CamEngine.dist(12345, false).equals("12.35 km"), "formats");
+    }
+
+    /** Clear: timer at zero, no stage chosen, list kept. */
+    @SuppressWarnings("unchecked")
+    static void stageClear() {
+        Trip trip = new Trip(new Config(), null, new Trip.Clock("Europe/London", () -> 1797399960.0));
+        trip.command(Json.obj("cmd", "stages_set", "stages", Arrays.asList(Json.obj("name", "SS1", "len_m", 2000, "bogey_s", 120))));
+        trip.command(Json.obj("cmd", "stage_start"));
+        trip.command(Json.obj("cmd", "stage_stop"));
+        trip.command(Json.obj("cmd", "stage_clear"));
+        Map<String, Object> snap = trip.snapshot();
+        Map<String, Object> st = (Map<String, Object>) snap.get("stage");
+        check("idle".equals(st.get("state")) && st.get("name") == null && st.get("len_m") == null && st.get("bogey_s") == null
+                && st.get("idx") == null && st.get("last") == null && ((List<?>) snap.get("stages")).size() == 1, "stage cleared: " + st);
+    }
+
+    /** Remote buttons: learn, press and hold, bounce, moving an action, kept, backed up, cleared. */
+    @SuppressWarnings("unchecked")
+    static void remoteButtons() throws Exception {
+        File tmp = File.createTempFile("remote", ".json");
+        tmp.delete();
+        Remote r = new Remote(tmp);
+        check(r.key(66, "ENTER", false) == null, "an unknown key does nothing");
+        r.learn("zero", "press");
+        check("".equals(r.key(66, "ENTER", false)), "learning takes the next key");
+        r.learn("undo", "hold");
+        check("".equals(r.key(66, "ENTER", true)), "a hold learnt on the same key");
+        Thread.sleep(300);
+        check("zero".equals(r.key(66, "ENTER", false)), "press zeros");
+        Thread.sleep(300);
+        check("undo".equals(r.key(66, "ENTER", true)), "hold undoes");
+        check(r.key(66, "ENTER", false) == null, "a bounce within 0.25 s is ignored");
+        r.learn("zero", "press");
+        r.key(24, "VOLUME_UP", false);
+        Map<String, Object> keys = (Map<String, Object>) r.state().get("keys");
+        check(!((Map<String, Object>) keys.get("66")).containsKey("press") && "zero".equals(((Map<String, Object>) keys.get("24")).get("press")),
+                "an action moves to the new key: " + keys);
+        boolean bad = false;
+        try { r.learn("launch_missiles", "press"); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "unknown action refused");
+        Remote again = new Remote(tmp);
+        check(Json.write(again.all()).equals(Json.write(r.all())), "kept in remote.json: " + Json.write(again.all()));
+        Map<String, Object> b = Backup.snapshot(new Config(), new Layouts(null), "t", null, r.all());
+        Remote fresh = new Remote(null);
+        check(fresh.setAll(Json.parse(Json.write(b.get("remote")))) == 2, "restored from the backup");
+        r.clear("undo");
+        check(r.all().size() == 1, "clearing undo leaves one key: " + Json.write(r.all()));
+        r.clear(null);
+        check(r.all().isEmpty(), "all cleared");
+        // three identical camera-shutter buttons: same key, different remotes
+        r.learn("zero", "press"); r.key(24, "aaa111", "VOLUME_UP · AB Shutter3 #111", false);
+        r.learn("startstop", "press"); r.key(24, "bbb222", "VOLUME_UP · AB Shutter3 #222", false);
+        r.learn("freeze", "press"); r.key(24, "ccc333", "VOLUME_UP · AB Shutter3 #333", false);
+        check("zero".equals(r.key(24, "aaa111", "x", false)) && "startstop".equals(r.key(24, "bbb222", "x", false))
+                && "freeze".equals(r.key(24, "ccc333", "x", false)), "identical buttons told apart");
+        check(r.key(24, "ddd444", "x", false) == null, "a fourth identical button does nothing");
+        Remote back = new Remote(null);
+        back.setAll(Json.parse(Json.write(r.all())));
+        Thread.sleep(300);
+        check("startstop".equals(back.key(24, "bbb222", "x", false)), "kept with the remote: " + Json.write(r.all()));
+        tmp.delete();
+    }
+
+    /** The stage list: choose a stage, arm, start on moving off (snapped to the minute), bogey, the finish prompt, Finish, the next stage. */
+    @SuppressWarnings("unchecked")
+    static void tripStages() throws IOException {
+        final double[] w = {1797399960.0};           // a whole minute
+        Trip.Clock clock = new Trip.Clock("Europe/London", () -> w[0]);
+        File tmp = File.createTempFile("trip", ".json");
+        tmp.delete();
+        Trip trip = new Trip(new Config(), tmp, clock);
+        trip.command(Json.obj("cmd", "stages_set", "stages", Arrays.asList(Json.obj("name", "SS1 Chipping", "len_m", 2000, "bogey_s", 120),
+                Json.obj("name", "SS2", "len_m", 5000, "bogey_s", 300))));
+        Map<String, Object> st = (Map<String, Object>) trip.snapshot().get("stage");
+        check("SS1 Chipping".equals(st.get("name")) && ((Number) st.get("len_m")).intValue() == 2000 && ((Number) st.get("bogey_s")).intValue() == 120,
+                "first stage chosen: " + st);
+        boolean bad = false;
+        try { trip.command(Json.obj("cmd", "stages_set", "stages", Arrays.asList(Json.obj("name", "x", "len_m", -5)))); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "a negative length refused");
+        trip.command(Json.obj("cmd", "stage_arm"));
+        double t0 = w[0];
+        // waiting at the start line, then away 3 s after the minute
+        for (int i = 0; i <= 63; i++) {
+            w[0] = t0 + i;
+            trip.feed(new Fix((long) (w[0] * 1000), 52.6, 1.3, i < 63 ? 0.0 : 3.0, null, null, 9, 0.9));
+        }
+        st = (Map<String, Object>) trip.snapshot().get("stage");
+        check("running".equals(st.get("state")) && ((Number) st.get("start")).doubleValue() == t0 + 60 && "on the minute".equals(st.get("how")),
+                "started on the minute: " + st);
+        Object promptNear = null, promptAt = null, promptMid = "unset";
+        for (int i = 64; i < 200; i++) {
+            w[0] = t0 + i;
+            trip.feed(new Fix((long) (w[0] * 1000), 52.6, 1.3, 20, null, null, 9, 0.9));
+            Map<String, Object> now = (Map<String, Object>) trip.snapshot().get("stage");
+            if (i == 110) {
+                double vs = ((Number) now.get("vs_bogey_s")).doubleValue();
+                check(vs < -5 && vs > -30, "quicker than bogey pace half way: " + vs);
+                promptMid = now.get("prompt");
+            }
+            if (i == 155) promptNear = now.get("prompt");        // about 1.82 km of 2 km
+            if (i == 175) promptAt = now.get("prompt");          // past 2 km
+        }
+        check(promptMid == null && "near".equals(promptNear) && "at_length".equals(promptAt),
+                "the navigator is prompted: nothing half way, near the end, then at the stage length: " + promptMid + ", " + promptNear + ", " + promptAt);
+        st = (Map<String, Object>) trip.snapshot().get("stage");
+        check("running".equals(st.get("state")) && ((Number) st.get("togo_m")).doubleValue() < -500,
+                "the timer never stops by itself: still running well past the stage length: " + st.get("togo_m"));
+        trip.command(Json.obj("cmd", "auto_finish", "on", true));      // an older page: no effect
+        trip.command(Json.obj("cmd", "stage_stop"));                     // the navigator presses Finish at the board
+        st = (Map<String, Object>) trip.snapshot().get("stage");
+        Map<String, Object> last = (Map<String, Object>) st.get("last");
+        check(last != null && "SS1 Chipping".equals(last.get("name")) && Math.abs(((Number) last.get("time_s")).doubleValue() - 139) < 0.15
+                && !Boolean.TRUE.equals(last.get("auto")), "finished where Finish was pressed: " + last);
+        check("SS2".equals(st.get("name")) && ((Number) st.get("idx")).intValue() == 1, "on to the next stage: " + st.get("name"));
+        // armed, moving off at no particular time: from the last standstill
+        trip.command(Json.obj("cmd", "stage_arm"));
+        double t1 = t0 + 430;
+        for (int i = 0; i <= 25; i++) {
+            w[0] = t1 + i;
+            trip.feed(new Fix((long) (w[0] * 1000), 52.6, 1.3, i < 25 ? 0.0 : 4.0, null, null, 9, 0.9));
+        }
+        st = (Map<String, Object>) trip.snapshot().get("stage");
+        check("running".equals(st.get("state")) && ((Number) st.get("start")).doubleValue() == t1 + 24 && "on moving off".equals(st.get("how")),
+                "started from the last standstill (not near a minute): " + st);
+        trip.command(Json.obj("cmd", "stage_stop"));
+        check(trip.csv().contains("SS1 Chipping") && trip.csv().contains(",2:00"), "the log has the stage and its bogey");
+        List<Map<String, String>> evs = trip.takeEvents();
+        StringBuilder types = new StringBuilder();
+        if (evs != null) for (Map<String, String> e : evs) types.append(e.get("type")).append(' ');
+        check(types.toString().equals("stage_start stage_finish stage_start stage_finish ") && "SS1 Chipping".equals(evs.get(1).get("stage"))
+                && "139.0".equals(evs.get(1).get("time_s")) && "120".equals(evs.get(1).get("bogey_s")) && "0".equals(evs.get(1).get("auto"))
+                && "minute".equals(evs.get(0).get("how")), "stage events for the tracker: " + evs);
+        Map<String, String> aws = trip.forAws();
+        check(aws != null && "SS2".equals(aws.get("stage")) && "stopped".equals(aws.get("stage_state")) && "300".equals(aws.get("stage_bogey_s")),
+                "the stage in the AWS message: " + aws);
+        trip.save();
+        Trip again = new Trip(new Config(), tmp, clock);
+        Map<String, Object> st2 = (Map<String, Object>) again.snapshot().get("stage");
+        check(((List<Object>) again.snapshot().get("stages")).size() == 2 && ((Number) st2.get("count")).intValue() == 2, "the stage list kept across a restart");
+        tmp.delete();
+    }
+
+    @SuppressWarnings("unchecked")
+    static void nmea(File fx) throws IOException {
+        Map<String, Object> t = (Map<String, Object>) Json.parse(read(new File(fx, "nmea.json")));
+        Nmea p = new Nmea();
+        List<Fix> got = new ArrayList<>();
+        for (Object l : (List<Object>) t.get("lines")) {
+            Fix f = p.feed((String) l);
+            if (f != null) got.add(f);
+        }
+        List<Object> want = (List<Object>) t.get("fixes");
+        check(got.size() == want.size(), "nmea: " + got.size() + " fixes vs pitrack " + want.size());
+        for (int i = 0; i < Math.min(got.size(), want.size()); i++) {
+            Map<String, Object> w = (Map<String, Object>) want.get(i);
+            Fix f = got.get(i);
+            Map<String, Object> mine = Json.obj("ms", f.utcMs, "lat", f.lat, "lon", f.lon, "speed_mph", f.speedMph(),
+                    "course", f.course, "sats", f.sats, "hdop", f.hdop, "alt", f.alt);
+            String diff = same(Json.parse(Json.write(mine)), w, "nmea[" + i + "]");
+            check(diff == null, String.valueOf(diff));
+        }
+    }
+
+    /** A USB receiver at an unknown speed: found, then read at 10 fixes a second. */
+    static void extGps() throws Exception {
+        Config c = new Config();
+        c.apply(Json.obj("gps_source", "usb"), true);
+        List<Fix> fixes = Collections.synchronizedList(new ArrayList<Fix>());
+        List<String> states = Collections.synchronizedList(new ArrayList<String>());
+        NmeaGps g = new NmeaGps(c, cc -> new SimNmeaTransport(4800, cc.gpsBaud, 10), new NmeaGps.Sink() {
+            public void fix(Fix f) { fixes.add(f); }
+            public void state(String s, Integer sats, String m) { states.add(s + ": " + m); }
+        });
+        g.start();
+        long end = System.currentTimeMillis() + 12000;
+        while (System.currentTimeMillis() < end && fixes.size() < 30) Thread.sleep(100);
+        g.shutdown();
+        check(fixes.size() >= 30, "external GPS gave " + fixes.size() + " fixes; " + states);
+        check(g.name.endsWith("at 4800 baud"), "found the speed: " + g.name);
+        if (fixes.size() >= 2) {
+            Fix a = fixes.get(0), b = fixes.get(1);
+            check(b.utcMs - a.utcMs == 100 && Math.abs(a.speedMs - 25) < 0.01 && a.sats == 12 && a.alt == 41.0,
+                    "external GPS fixes: " + (b.utcMs - a.utcMs) + " ms apart, " + a.speedMs + " m/s");
+        }
+    }
+
+    /** Rotates car-frame vectors into a device mounted at an odd angle (rows: device axes in car terms). */
+    static double[] dev(double[][] m, double[] v) {
+        return new double[]{m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+                m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]};
+    }
+
+    /** Calibrates a device mounted at an odd angle, then checks braking, a left bend and a bump come out right. */
+    @SuppressWarnings("unchecked")
+    static void motion() throws Exception {
+        // the device: tilted 30 degrees back and turned 120 degrees from the car's forward
+        double a = Math.toRadians(120), b = Math.toRadians(30);
+        double[][] rz = {{Math.cos(a), -Math.sin(a), 0}, {Math.sin(a), Math.cos(a), 0}, {0, 0, 1}};
+        double[][] rx = {{1, 0, 0}, {0, Math.cos(b), -Math.sin(b)}, {0, Math.sin(b), Math.cos(b)}};
+        double[][] carToDev = new double[3][3];
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) carToDev[i][j] += rx[i][k] * rz[k][j];
+        File dir = java.nio.file.Files.createTempDirectory("mot").toFile();
+        final List<Double>[] saved = new List[1];
+        final double[] spd = {15};
+        final String[] stamp = {"20261214-120000"};
+        Config c = new Config();
+        Motion m = new Motion(c, dir, () -> stamp[0], () -> spd[0], cal -> saved[0] = cal);
+        double t = 0, G = Motion.G;
+        Random rnd = new Random(3);
+        double[] bias = {0.01, -0.02, 0.005};
+        m.command("calibrate");
+        // car-frame specific force f = a + up*g; gyro in car frame (rad/s)
+        for (int i = 0; i < 1000; i++) {                       // 10 s of samples at 100 Hz
+            t += 0.01;
+            double[] fCar, wCar = {0, 0, 0};
+            if (t < 4) fCar = new double[]{0, 0, G};                       // still
+            else if (t < 5) fCar = new double[]{0, 0, G};                  // rolling, steady
+            else if (t < 6.5) { fCar = new double[]{-0.6 * G, 0, G}; spd[0] -= 0.06; }   // braking
+            else fCar = new double[]{0, 0, G};
+            double[] fd = dev(carToDev, fCar), wd = dev(carToDev, wCar);
+            m.gyro(wd[0] + bias[0], wd[1] + bias[1], wd[2] + bias[2]);
+            m.accel(1.8e12 + t * 1000, t, fd[0] + rnd.nextGaussian() * 0.03, fd[1] + rnd.nextGaussian() * 0.03, fd[2] + rnd.nextGaussian() * 0.03);
+        }
+        check(saved[0] != null && saved[0].size() == 12, "motion calibrated: " + m.status().get("cal"));
+        if (saved[0] == null) return;
+        c.apply(Json.obj("motion_cal", saved[0]), true);
+        m.reconfigure(c);
+        m.takePeaks();
+        // a left bend: 0.8 g to the left, turning left at 30 deg/s; then a bump of 2.5 g
+        for (int i = 0; i < 100; i++) {
+            t += 0.01;
+            double[] fCar = i == 50 ? new double[]{0, 0.8 * G, 2.5 * G} : new double[]{0, 0.8 * G, G};
+            double[] wCar = {0, 0, Math.toRadians(30)};
+            double[] fd = dev(carToDev, fCar), wd = dev(carToDev, wCar);
+            m.gyro(wd[0] + bias[0], wd[1] + bias[1], wd[2] + bias[2]);
+            m.accel(1.8e12 + t * 1000, t, fd[0], fd[1], fd[2]);
+        }
+        Map<String, Object> now = (Map<String, Object>) m.status().get("now");
+        check(now != null && Math.abs(((Number) now.get("lat_g")).doubleValue() - 0.8) < 0.03
+                        && Math.abs(((Number) now.get("long_g")).doubleValue()) < 0.03
+                        && Math.abs(((Number) now.get("yaw")).doubleValue() - 30) < 1,
+                "left bend comes out as +0.8 g lateral, +30 deg/s yaw: " + now);
+        Map<String, String> pk = m.takePeaks();
+        // smoothed: the bend's steady 0.8 g counts, a single-sample jolt doesn't
+        check(pk != null && pk.get("g_lat").equals("0.80") && Double.parseDouble(pk.get("g_vmax")) < 1.3 && pk.get("yaw").startsWith("30."),
+                "peaks (smoothed): " + pk);
+        // braking comes out negative
+        for (int i = 0; i < 60; i++) {
+            t += 0.01;
+            double[] fd = dev(carToDev, new double[]{-0.7 * G, 0, G}), wd = dev(carToDev, new double[]{0, 0, 0});
+            m.gyro(wd[0] + bias[0], wd[1] + bias[1], wd[2] + bias[2]);
+            m.accel(1.8e12 + t * 1000, t, fd[0], fd[1], fd[2]);
+        }
+        pk = m.takePeaks();
+        check(pk != null && pk.get("g_lon").equals("-0.70"), "braking peak: " + pk);
+        m.tick(t);
+        stamp[0] = null;
+        m.accel(1.8e12 + t * 1000, t, 0, 0, G);
+        File log = new File(dir, "motion-20261214-120000.csv");
+        List<String> lines = java.nio.file.Files.readAllLines(log.toPath());
+        check(lines.size() == 1 + 1000 + 100 + 60 && lines.get(0).startsWith("time,t_ms,ax,ay,az"), "motion log rows: " + lines.size());
+        check(lines.get(lines.size() - 1).split(",", -1).length == 14
+                && Math.abs(Long.parseLong(lines.get(5).split(",")[1]) - (long) (1.8e12 + 0.05 * 1000)) <= 1, "motion log columns, t_ms");
+        // the message carries the peaks
+        String msg = Tracker.message(new Fix(1797000000000L, 52.6, 1.3, 10, null, null, null, null), "", Arrays.asList("gps_ms", "g"),
+                pkMap("0.12", "-0.80", "1.40", "0.60", "-25.0"));
+        check(msg.endsWith(",\"gps_ms\":\"1797000000000\",\"g_lon\":\"0.12\",\"g_lat\":\"-0.80\",\"g_vmax\":\"1.40\",\"g_vmin\":\"0.60\",\"yaw\":\"-25.0\"}"),
+                "message with g: " + msg);
+    }
+
+    /** Logs to a stand-in S3 through a stand-in credentials provider; the parts joined are the logs exactly. */
+    @SuppressWarnings("unchecked")
+    static void upload(File pki, int credPort, int s3Port) throws Exception {
+        Map<String, String> s = Certs.parseSecrets(read(new File(pki, "Secrets.h")));
+        File dir = java.nio.file.Files.createTempDirectory("up").toFile();
+        File certs = new File(dir, "certs"), logs = new File(dir, "logs");
+        logs.mkdirs();
+        Certs.write(certs, s.get("ca"), s.get("cert"), s.get("key"));
+        Config c = new Config();
+        c.apply(Json.obj("upload", true, "s3_bucket", "rally-logs", "cred_host", "localhost:" + credPort,
+                "thing_name", "rally_tracker", "s3_endpoint", "http://127.0.0.1:" + s3Port), true);
+        final String[] run = {"20261214-101500"};
+        File eng = new File(logs, "pidash-20261214-101500.csv"), mot = new File(logs, "motion-20261214-101500.csv"),
+                old = new File(logs, "pidash-20261213-090000.csv");
+        StringBuilder e1 = new StringBuilder("time,rpm\n"), m1 = new StringBuilder(Motion.HEAD);
+        for (int i = 0; i < 500; i++) e1.append("2026-12-14 10:15:").append(i).append(",").append(3000 + i).append('\n');
+        for (int i = 0; i < 5000; i++) m1.append("2026-12-14 10:15:00.000,0.1,0.2,9.8,0,0,0,0.01,0.02,1.0,0,0,").append(i).append('\n');
+        java.nio.file.Files.write(old.toPath(), "time,rpm\nold,1\n".getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Files.write(eng.toPath(), (e1 + "2026-12-14 10:16:00,40").getBytes(StandardCharsets.UTF_8));   // a line being written
+        java.nio.file.Files.write(mot.toPath(), m1.toString().getBytes(StandardCharsets.UTF_8));
+        Uploader u = new Uploader(c, logs, certs, new File(dir, "upload.json"), () -> run[0]);
+        u.uploadOnce();
+        check("ok".equals(u.status().get("state")), "upload round 1: " + u.status());
+        // more data; the run ends; a fresh Uploader (as after a restart) carries on from upload.json
+        try (FileOutputStream o = new FileOutputStream(eng, true)) {
+            o.write("00\n2026-12-14 10:16:01,4100\n".getBytes(StandardCharsets.UTF_8));
+        }
+        run[0] = null;
+        Uploader u2 = new Uploader(c, logs, certs, new File(dir, "upload.json"), () -> run[0]);
+        u2.uploadOnce();
+        u2.uploadOnce();                                     // nothing new: nothing sent
+        check(((Number) u2.status().get("parts")).intValue() == 1, "round 2 sent one part: " + u2.status());
+        java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + s3Port + "/").openConnection();
+        Map<String, Object> got = Json.parseObject(Uploader.readAll(h.getInputStream()));
+        Map<String, Object> objs = (Map<String, Object>) got.get("objects");
+        check(((List<Object>) got.get("problems")).isEmpty(), "S3 signature checks (botocore): " + got.get("problems"));
+        check(objs.keySet().equals(new HashSet<>(Arrays.asList(
+                "/rally-logs/rallydash/rally_tracker/20261214-101500/engine-0001.csv.gz",
+                "/rally-logs/rallydash/rally_tracker/20261214-101500/engine-0002.csv.gz",
+                "/rally-logs/rallydash/rally_tracker/20261214-101500/motion-0001.csv.gz",
+                "/rally-logs/rallydash/rally_tracker/20261213-090000/engine-0001.csv.gz"))), "S3 keys: " + objs.keySet());
+        ByteArrayOutputStream joined = new ByteArrayOutputStream();
+        for (String k : new String[]{"engine-0001", "engine-0002"}) {
+            joined.write(Base64.getDecoder().decode((String) objs.get("/rally-logs/rallydash/rally_tracker/20261214-101500/" + k + ".csv.gz")));
+        }
+        String whole = new String(gunzip(joined.toByteArray()), StandardCharsets.UTF_8);
+        check(whole.equals(read(eng)), "the engine log's parts joined are the log exactly");
+        String m = new String(gunzip(Base64.getDecoder().decode((String) objs.get(
+                "/rally-logs/rallydash/rally_tracker/20261214-101500/motion-0001.csv.gz"))), StandardCharsets.UTF_8);
+        check(m.equals(read(mot)), "the motion log arrived whole");
+    }
+
+    /** The credentials endpoint lists other authorities when it asks for a certificate: ours must still go. */
+    static void clientCertAlwaysSent(File pki, int port) throws Exception {
+        Map<String, String> s = Certs.parseSecrets(read(new File(pki, "Secrets.h")));
+        File certs = java.nio.file.Files.createTempDirectory("cc").toFile();
+        Certs.write(certs, s.get("ca"), s.get("cert"), s.get("key"));
+        javax.net.ssl.HttpsURLConnection h = (javax.net.ssl.HttpsURLConnection) new java.net.URL("https://localhost:" + port + "/").openConnection();
+        h.setSSLSocketFactory(Certs.clientFactory(certs));
+        String r;
+        try {
+            r = "HTTP " + h.getResponseCode();
+        } catch (IOException e) {
+            r = e.toString();
+        }
+        check(r.equals("HTTP 200"), "device certificate sent to a server listing other authorities: " + r);
+    }
+
+    static byte[] gunzip(byte[] b) throws IOException {
+        try (java.util.zip.GZIPInputStream g = new java.util.zip.GZIPInputStream(new ByteArrayInputStream(b))) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = g.read(buf)) > 0) o.write(buf, 0, n);
+            return o.toByteArray();
+        }
+    }
+
+    /** The simulated drive: a closed lap, sensible speeds, fixes flowing. */
+    static void simDrive() throws Exception {
+        List<Fix> got = Collections.synchronizedList(new ArrayList<Fix>());
+        SimDrive d = new SimDrive(52.6, 1.3, 10, new NmeaGps.Sink() {
+            public void fix(Fix f) { got.add(f); }
+            public void state(String st, Integer sats, String m) { }
+        });
+        double lap = d.lapM();
+        check(lap > 3000 && lap < 4000, "lap length " + lap);
+        double vmin = 1e9, vmax = 0, worstJump = 0;
+        double[] prev = d.at(lap - 1);
+        for (double s = 0; s < lap; s += 1) {
+            double[] p = d.at(s);
+            if (s > 50 && s < lap - 50) { vmin = Math.min(vmin, p[3]); vmax = Math.max(vmax, p[3]); }
+            worstJump = Math.max(worstJump, Math.hypot(p[0] - prev[0], p[1] - prev[1]));
+            prev = p;
+        }
+        check(worstJump < 2.1, "the lap joins up: biggest step " + worstJump + " m");
+        check(vmax <= SimDrive.VMAX + 1e-9 && vmax > 25 && vmin > 6 && vmin < 20, "speeds " + vmin + "–" + vmax + " m/s");
+        d.start();
+        Thread.sleep(1500);
+        d.shutdown();
+        check(got.size() >= 10 && got.get(0).sats == 12, "simulated fixes: " + got.size());
+    }
+
+    /** A Secrets.h from new-vehicle.ps1 also carries the client ID, the topic and the vehicle's name. */
+    static void secretsExtras() {
+        String h = "#define THINGNAME \"veh-3f9c\"\nconst char CLIENT_ID[] = \"veh-3f9c\";\n"
+                + "const char AWS_IOT_PUBLISH_TOPIC[] = \"RALLY/LOC/veh-3f9c\";\nconst char AWS_IOT_SUBSCRIBE_TOPIC[] = \"esp32/sub\";\n"
+                + "const char VEHICLE_NAME[] = \"Micra K11\";\n";
+        Map<String, String> s = Certs.parseSecrets(h);
+        check("veh-3f9c".equals(s.get("thing")) && "veh-3f9c".equals(s.get("client_id")) && "RALLY/LOC/veh-3f9c".equals(s.get("topic"))
+                && "Micra K11".equals(s.get("vehicle_name")), "Secrets.h extras: " + s);
+    }
+
+    /** A run starts when the car moves with no engine data; the GPS log; the run ends once parked. */
+    static void runLogs() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("runs").toFile();
+        Config c = new Config();
+        c.apply(Json.obj("log_park_s", 60), true);
+        DataLogger lg = new DataLogger(c, dir);
+        long t0 = 1797400000000L;
+        lg.gps(new Fix(t0, 52.34, 1.67, 0, null, null, 9, 0.9, 0), true, 0);
+        check(lg.currentStamp() == null, "no run while parked");
+        for (int i = 1; i <= 20; i++) lg.gps(new Fix(t0 + i * 1000, 52.34 + i * 1e-4, 1.67, 10, 0.0, 30.0, 9, 0.9, i), true, i);
+        lg.gps(new Fix(t0 + 21000, 52.9, 1.67, 10, null, null, 3, 12.0, 21), false, 21);
+        String run = lg.currentStamp();
+        check(run != null, "a run started when the car moved (no engine data)");
+        lg.tick(30);
+        check(lg.currentStamp() != null, "still a run 10 s after stopping");
+        lg.tick(85);
+        check(lg.currentStamp() == null, "run ended once parked for log_park_s: " + lg.status());
+        if (run == null) return;
+        List<String> g = java.nio.file.Files.readAllLines(new File(dir, "gps-" + run + ".csv").toPath());
+        check(g.size() == 22 && g.get(0).equals(DataLogger.GPS_HEAD.trim()) && g.get(1).split(",")[2].equals(String.valueOf(t0 + 1000))
+                && g.get(21).endsWith(",3,12.0,0") && g.get(20).endsWith(",1"), "GPS log: " + g.size() + " " + g.get(1));
+        check(!new File(dir, "pidash-" + run + ".csv").exists(), "no engine log without engine data");
+        check(DataLogger.runs(dir).equals(Arrays.asList(run)), "runs listed");
+        // with engine data: the engine log has t_ms
+        Map<String, Object> e = Obd.asEcu(Json.obj("rpm", 3000));
+        lg.add(e, null, 100, 30.0);
+        lg.add(e, null, 100.1, 30.0);
+        String r2 = lg.currentStamp();
+        lg.close();
+        List<String> el = java.nio.file.Files.readAllLines(new File(dir, "pidash-" + r2 + ".csv").toPath());
+        check(el.get(0).startsWith("time,t_ms,elapsed_s,rpm") && Math.abs(Long.parseLong(el.get(1).split(",")[1]) - System.currentTimeMillis()) < 5000,
+                "engine log t_ms: " + el.get(1));
+    }
+
+    /** Fixes in between messages go in pts; simulated data is marked test. */
+    static void batching() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("bat").toFile();
+        Config c = new Config();
+        c.apply(Json.obj("tracker", true, "aws_hz", 1, "gps_source", "sim"), true);
+        Tracker t = new Tracker(c, new File(dir, "queue"), new File(dir, "certs"), n -> "");
+        long t0 = 1797400000000L;
+        for (int i = 0; i <= 5; i++) {
+            t.onFix(new Fix(t0 + i * 200, 52.6 + i * 1e-5, 1.3, 20, null, null, 9, 0.9));
+            if (i < 5) Thread.sleep(205);
+        }
+        String m = (String) t.status().get("last_message");
+        check(m != null && m.contains("\"gps_ms\":\"" + (t0 + 1000) + "\"") && m.contains("\"pts\":\"-800,52.600010,1.300000,44.7;-600,")
+                && m.split(";").length == 4 && m.endsWith(",\"test\":\"1\"}") && ((Number) t.status().get("made")).intValue() == 2,
+                "batched message: " + m);
+        // the dash layout goes once, then again only when it changes (or after a minute)
+        final String[] rv = {"r1"};
+        t.setDash(() -> Json.obj("rev", rv[0], "tiles", "stock"));
+        t.sendNow(new Fix(t0 + 2000, 52.6, 1.3, 20, null, null, 9, 0.9));
+        String d1 = (String) t.status().get("last_message");
+        t.sendNow(new Fix(t0 + 3000, 52.6, 1.3, 20, null, null, 9, 0.9));
+        String d2 = (String) t.status().get("last_message");
+        rv[0] = "r2";
+        t.sendNow(new Fix(t0 + 4000, 52.6, 1.3, 20, null, null, 9, 0.9));
+        String d3 = (String) t.status().get("last_message");
+        check(d1.contains("\"dash\":{\"rev\":\"r1\",\"tiles\":\"stock\"}") && !d2.contains("\"dash\"") && d3.contains("\"rev\":\"r2\""),
+                "dash layout sent at the start and on change: " + d1);
+        t.setDash(null);
+        t.setEvents(() -> new ArrayList<>(Arrays.asList(new java.util.LinkedHashMap<>(java.util.Collections.singletonMap("type", "brake")))));
+        t.sendNow(new Fix(t0 + 1000, 52.6, 1.3, 20, null, null, 9, 0.9));
+        String now = (String) t.status().get("last_message");
+        check(now.contains("\"evt\":[{\"type\":\"brake\",\"test\":\"1\"}]") && !now.contains("\"gps_ms\":\"" + (t0 + 1000) + "\""),
+                "sendNow: events marked test, gps_ms moved on: " + now);
+        // no GPS fix: still sent, no lat/long, gps_ms from the device clock, and never a gps_ms already used
+        t.setEvents(() -> {
+            Map<String, String> e = new java.util.LinkedHashMap<>();
+            e.put("type", "crew_msg"); e.put("code", "stopped_ok"); e.put("lat", "52.600000"); e.put("long", "1.300000"); e.put("fix_age_s", "95");
+            return new ArrayList<>(Arrays.asList(e));
+        });
+        long before = System.currentTimeMillis();
+        t.sendNow(null);
+        String nf = (String) t.status().get("last_message");
+        Map<String, Object> nm = Json.parseObject(nf);
+        long gm = Long.parseLong((String) nm.get("gps_ms"));
+        check(!nm.containsKey("lat") && !nm.containsKey("long") && !nm.containsKey("speed") && !nm.containsKey("pts")
+                && Math.abs(gm - before) < 2000 && nf.contains("\"type\":\"crew_msg\"") && nf.contains("\"fix_age_s\":\"95\""),
+                "crew message with no fix: " + nf);
+        t.setEvents(null);
+        t.sendNow(null);
+        long gm2 = Long.parseLong((String) Json.parseObject((String) t.status().get("last_message")).get("gps_ms"));
+        check(gm2 != gm, "two messages in the same ms get different gps_ms: " + gm + " " + gm2);
+        Thread.sleep(1100);
+        t.onFix(new Fix(gm, 52.6, 1.3, 20, null, null, 9, 0.9));
+        String pf = (String) t.status().get("last_message");
+        check(pf.contains("\"lat\"") && !pf.contains("\"gps_ms\":\"" + gm + "\"") && !pf.contains("\"gps_ms\":\"" + gm2 + "\""),
+                "a fix with a gps_ms already used is moved on: " + pf);
+        t.stop();
+    }
+
+    /** Brake, corner, spin, jump, impact, stop and possible_off from made-up readings and fixes. */
+    static void events() {
+        Config c = new Config();
+        MotionEvents ev = new MotionEvents(c);
+        long ms0 = 1797400000000L;
+        double t = 0;
+        ev.fix(new Fix(ms0, 52.6, 1.3, 20, null, null, 9, 0.9, 0));
+        double[][] seq = {
+                {-0.8, 0, 1, 0, 0, 0, 80},     // braking 0.8 s
+                {0, 0, 1, 0, 0, 0, 20},
+                {0, -0.9, 1, 0, 0, -20, 70},   // right-hand bend 0.7 s
+                {0, 0, 1, 0, 0, 0, 20},
+                {0, 0, 1, 0, 0, 150, 40},      // spin left
+                {0, 0, 1, 0, 0, 0, 20},
+                {0, 0, 0.05, 0, 0, 0, 30},     // airborne 0.3 s
+                {0, 0, 3.2, 0, 0, 0, 5},       // landing
+                {0, 0, 1, 0, 0, 0, 100},
+                {3.5, 0, 1, 0, 0, 0, 2},       // impact
+                {0, 0, 1, 0, 0, 0, 50}};
+        for (double[] s : seq) {
+            for (int i = 0; i < s[6]; i++) {
+                t += 0.01;
+                double[] v = {s[0], s[1], s[2], s[3], s[4], s[5]};
+                ev.sample(t, ms0 + (long) (t * 1000), v, v);
+            }
+        }
+        List<Map<String, String>> got = ev.take();
+        StringBuilder types = new StringBuilder();
+        if (got != null) for (Map<String, String> e : got) types.append(e.get("type")).append(' ');
+        check(types.toString().equals("brake corner spin jump impact "), "events: " + types + got);
+        if (got != null && got.size() == 5) {
+            check(got.get(0).get("g").equals("-0.80") && got.get(0).get("dur").equals("0.8") && got.get(0).get("v_in").equals("45")
+                    && got.get(0).get("lat").equals("52.600000"), "brake event: " + got.get(0));
+            check(got.get(1).get("dir").equals("right") && got.get(2).get("dir").equals("left") && got.get(3).get("air_s").equals("0.30")
+                    && got.get(3).get("g").equals("3.2"), "corner, spin, jump: " + got.subList(1, 4));
+        }
+        // ordinary braking, 45 mph to a stop over 6 s, then parked: no stop, no possible_off
+        c.apply(Json.obj("evt_off_s", 10), true);
+        double m0 = 1000;
+        for (int i = 0; i <= 6; i++) ev.fix(new Fix(ms0 + 50000 + i * 1000, 52.6, 1.3, 20 - i * 3.3, null, null, 9, 0.9, m0 - 100 + i));
+        for (int i = 7; i < 30; i++) ev.fix(new Fix(ms0 + 50000 + i * 1000, 52.6, 1.3, 0.1, null, null, 9, 0.9, m0 - 100 + i));
+        check(ev.take() == null, "ordinary braking to a stop and parking: no events");
+        // a hard jolt just before, then 56 mph to a standstill in 3 s, then no movement: stop, then possible_off
+        ev.setEngine(() -> "running");
+        double[] jolt = {-2.0, 0, 1, 0, 0, 0};
+        ev.sample(m0 - 1, ms0, jolt, jolt);
+        double[] calm = {0, 0, 1, 0, 0, 0};
+        ev.sample(m0 - 0.9, ms0, calm, calm);
+        double[] sp = {25, 15, 6, 0.2};
+        for (int i = 0; i < 4; i++) ev.fix(new Fix(ms0 + 100000 + i * 1000, 52.6, 1.3, sp[i], null, null, 9, 0.9, m0 + i));
+        for (int i = 4; i < 20; i++) ev.fix(new Fix(ms0 + 100000 + i * 1000, 52.6, 1.3, 0.2, null, null, 9, 0.9, m0 + i));
+        got = ev.take();
+        check(got != null && got.size() == 2 && got.get(0).get("type").equals("stop") && got.get(1).get("type").equals("possible_off")
+                && got.get(1).get("after").equals("stop") && got.get(1).get("engine").equals("running") && got.get(1).get("peak_g").equals("2.0"),
+                "stop, then possible_off with engine and peak_g: " + got);
+        Map<String, Object> al = ev.alert(m0 + 20);
+        check(al != null && al.get("ref_ms").equals(String.valueOf(ms0 + 100000 + 13000)), "OK button shown: " + al);
+        check(ev.alert(m0 + 80) == null, "OK button gone after 60 s");
+        check(ev.crewOk(m0 + 21, ms0 + 121000), "crew OK");
+        List<Map<String, String>> ok = ev.take();
+        check(ok != null && ok.get(0).get("type").equals("crew_ok") && ok.get(0).get("ref_ms").equals(String.valueOf(ms0 + 113000))
+                && ev.alert(m0 + 22) == null, "crew_ok event: " + ok);
+        // moving off again: resumed
+        ev.fix(new Fix(ms0 + 125000, 52.6, 1.3, 1.0, null, null, 9, 0.9, m0 + 25));
+        ev.fix(new Fix(ms0 + 126000, 52.6006, 1.3, 2.0, null, null, 9, 0.9, m0 + 26));
+        got = ev.take();
+        check(got != null && got.size() == 1 && got.get(0).get("type").equals("resumed") && got.get(0).get("ref_ms").equals(String.valueOf(ms0 + 113000)),
+                "resumed after moving 67 m: " + got);
+        // the crew ends the run: session_end, and a sudden stop just after it raises no possible_off
+        ev.sessionEnd("crew", m0 + 30, ms0 + 130000);
+        for (int i = 0; i < 4; i++) ev.fix(new Fix(ms0 + 131000 + i * 1000, 52.6, 1.3, sp[i], null, null, 9, 0.9, m0 + 31 + i));
+        for (int i = 4; i < 20; i++) ev.fix(new Fix(ms0 + 131000 + i * 1000, 52.6, 1.3, 0.2, null, null, 9, 0.9, m0 + 31 + i));
+        got = ev.take();
+        check(got != null && got.size() == 2 && got.get(0).get("type").equals("session_end") && got.get(0).get("reason").equals("crew")
+                && got.get(1).get("type").equals("stop"), "session_end, then no possible_off: " + got);
+        // and Tracker puts them in the message as a list
+        String msg = Tracker.message(new Fix(ms0, 52.6, 1.3, 10, null, null, null, null), "", Arrays.asList("gps_ms"), null, null,
+                null, got, false);
+        Map<String, Object> pm = Json.parseObject(msg);
+        check(pm.get("evt") instanceof List && ((List<?>) pm.get("evt")).size() == 2, "evt list in the message: " + msg);
+    }
+
+    /** Recorded for real: events from a phone in a pocket while walking, and a 1,476 s "jump". Neither now. */
+    static void eventsWalking() {
+        Config c = new Config();
+        MotionEvents ev = new MotionEvents(c);
+        long ms0 = 1797400000000L;
+        // walking at 3 mph, phone in a pocket: big swings on every axis, and lying on its side (vertical ~0) for minutes
+        java.util.Random rnd = new java.util.Random(3);
+        double t = 0;
+        for (int sec = 0; sec < 300; sec++) {
+            ev.fix(new Fix(ms0 + sec * 1000L, 52.34 + sec * 1e-5, 1.67, 1.4, null, null, 9, 0.9, sec));
+            for (int i = 0; i < 100; i++) {
+                t = sec + i * 0.01;
+                double[] v = {rnd.nextGaussian() * 0.9, rnd.nextGaussian() * 0.9 + 0.95, 0.05, 0, 0, rnd.nextGaussian() * 150};
+                ev.sample(t, ms0 + (long) (t * 1000), v, v);
+            }
+        }
+        List<Map<String, String>> got = ev.take();
+        check(got == null, "walking with the phone in a pocket: no events: " + got);
+        // no GPS at all: no g events
+        MotionEvents ev2 = new MotionEvents(c);
+        for (int i = 0; i < 200; i++) { double[] v = {-0.9, 0, 1, 0, 0, 0}; ev2.sample(i * 0.01, ms0, v, v); }
+        check(ev2.take() == null, "no GPS fix: no braking event");
+        // a real jump at 45 mph: the whole phone weightless for 0.4 s, then a 2.6 g landing
+        MotionEvents ev3 = new MotionEvents(c);
+        ev3.fix(new Fix(ms0, 52.6, 1.3, 20, null, null, 9, 0.9, 0));
+        double[][] seq = {{0, 0, 1, 20}, {0.05, 0.05, 0.1, 40}, {0, 0, 2.6, 5}, {0, 0, 1, 60}};
+        double tt = 0;
+        for (double[] q : seq) for (int i = 0; i < q[3]; i++) { tt += 0.01; double[] v = {q[0], q[1], q[2], 0, 0, 0}; ev3.sample(tt, ms0 + (long) (tt * 1000), v, v); }
+        got = ev3.take();
+        check(got != null && got.size() == 1 && got.get(0).get("type").equals("jump") && got.get(0).get("air_s").equals("0.40"), "a real jump: " + got);
+        // weightless for 3 s (dropped down a stairwell?): not a jump
+        MotionEvents ev4 = new MotionEvents(c);
+        ev4.fix(new Fix(ms0, 52.6, 1.3, 20, null, null, 9, 0.9, 0));
+        tt = 0;
+        for (int i = 0; i < 300; i++) { tt += 0.01; double[] v = {0, 0, 0.05, 0, 0, 0}; ev4.sample(tt, ms0, v, v); }
+        for (int i = 0; i < 50; i++) { tt += 0.01; double[] v = {0, 0, 1, 0, 0, 0}; ev4.sample(tt, ms0, v, v); }
+        check(ev4.take() == null, "3 s weightless is not a jump");
+        // samples stop mid-brake (phone paused) and start again much later: nothing half-seen carries over
+        MotionEvents ev5 = new MotionEvents(c);
+        ev5.fix(new Fix(ms0, 52.6, 1.3, 20, null, null, 9, 0.9, 0));
+        for (int i = 0; i < 20; i++) { double[] v = {0, 0, 0.05, 0, 0, 0}; ev5.sample(i * 0.01, ms0, v, v); }
+        ev5.fix(new Fix(ms0 + 1500000, 52.6, 1.3, 20, null, null, 9, 0.9, 1500));
+        for (int i = 0; i < 50; i++) { double[] v = {0, 0, 1, 0, 0, 0}; ev5.sample(1500 + i * 0.01, ms0, v, v); }
+        check(ev5.take() == null, "a 25-minute gap is not 25 minutes in the air");
+    }
+
+    /** The phone picked up while stopped: events pause, and come back once it's settled again. */
+    static void motionHandled() throws Exception {
+        double[][] carToDev = rot(Math.toRadians(30), Math.toRadians(-60));
+        File dir = java.nio.file.Files.createTempDirectory("hand").toFile();
+        Config c = new Config();
+        final double[] spd = {0};
+        final Motion[] mm = new Motion[1];
+        mm[0] = new Motion(c, dir, () -> null, () -> spd[0], cal -> { c.apply(Json.obj("motion_cal", cal), true); mm[0].reconfigure(c); });
+        Motion m = mm[0];
+        // calibrate by hand quickly: set the calibration straight from the mounting
+        List<Double> cal = new ArrayList<>();
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) cal.add(carToDev[k][r]);
+        cal.add(0.0); cal.add(0.0); cal.add(0.0);
+        c.apply(Json.obj("motion_cal", cal), true);
+        m.reconfigure(c);
+        double G = Motion.G;
+        double[] t = {0};
+        java.util.function.BiConsumer<double[], double[]> run = (acc, w) -> {
+            double[] fd = dev(carToDev, new double[]{acc[0] * G, acc[1] * G, acc[2] * G}), wd = dev(carToDev, w);
+            m.gyro(wd[0], wd[1], wd[2]);
+            t[0] += 0.01;
+            m.accel(1.8e12 + t[0] * 1000, t[0], fd[0], fd[1], fd[2]);
+        };
+        for (int i = 0; i < 300; i++) run.accept(new double[]{0, 0, 1}, new double[]{0, 0, 0});
+        check(Boolean.TRUE.equals(m.status().get("mounted")), "mounted when still");
+        for (int i = 0; i < 100; i++) run.accept(new double[]{0.3, 0.2, 1}, new double[]{2.0, 1.0, 0.5});
+        check(Boolean.FALSE.equals(m.status().get("mounted")) && String.valueOf(m.status().get("message")).contains("handled"),
+                "picked up while stopped: paused: " + m.status().get("message"));
+        m.takePeaks();
+        for (int i = 0; i < 100; i++) run.accept(new double[]{0, 0, 1}, new double[]{0, 0, 0});
+        check(m.takePeaks() == null && m.now() == null, "no g summary or live g while paused");
+        for (int i = 0; i < 1400; i++) run.accept(new double[]{0, 0, 1}, new double[]{0, 0, 0});
+        check(Boolean.TRUE.equals(m.status().get("mounted")), "settled again after 10 s + 3 s still");
+        // hard braking in a moving car is not "moved in the holder"
+        spd[0] = 20;
+        for (int i = 0; i < 400; i++) run.accept(new double[]{-0.9, 0, 1}, new double[]{0, 0, 0});
+        check(Boolean.TRUE.equals(m.status().get("mounted")), "4 s of 0.9 g braking at speed: still mounted");
+    }
+
+    /** Uncalibrated, mounted at an odd angle: levels itself when stopped, learns forward from the GPS, then copes with being moved. */
+    @SuppressWarnings("unchecked")
+    static void autoCal() throws Exception {
+        double a = Math.toRadians(-70), b = Math.toRadians(25);
+        double[][] carToDev = rot(a, b);
+        File dir = java.nio.file.Files.createTempDirectory("auto").toFile();
+        final List<Double>[] saved = new List[1];
+        final double[] spd = {0};
+        Config c = new Config();
+        final Motion[] mm = new Motion[1];
+        mm[0] = new Motion(c, dir, () -> null, () -> spd[0], cal -> {
+            saved[0] = cal;
+            c.apply(Json.obj("motion_cal", cal), true);
+            mm[0].reconfigure(c);
+        });
+        Motion m = mm[0];
+        double G = Motion.G;
+        Random rnd = new Random(5);
+        double[] bias = {0.004, -0.006, 0.002};
+        double[] tt = {0};
+        long ms0 = 1797400000000L;
+        // 4 s stopped, then 20 s: speeding up and slowing down on a straight, a fix every second
+        java.util.function.BiConsumer<double[], double[][]> run = (accel, mount) -> {
+            double[] fd = dev(mount, new double[]{accel[0] * G, accel[1] * G, G}), wd = dev(mount, new double[]{0, 0, 0});
+            m.gyro(wd[0] + bias[0], wd[1] + bias[1], wd[2] + bias[2]);
+            m.accel(ms0 + tt[0] * 1000, tt[0], fd[0] + rnd.nextGaussian() * 0.05, fd[1] + rnd.nextGaussian() * 0.05, fd[2] + rnd.nextGaussian() * 0.05);
+        };
+        for (int i = 0; i < 400; i++) { tt[0] += 0.01; run.accept(new double[]{0, 0}, carToDev); }
+        check(saved[0] == null && String.valueOf(m.status().get("auto")).startsWith("Levelled"), "levelled when stopped: " + m.status().get("auto"));
+        double v = 0;
+        m.gpsFix(new Fix(ms0, 52.6, 1.3, 0, null, null, 9, 0.9, tt[0]));
+        for (int sec = 0; sec < 20 && saved[0] == null; sec++) {
+            double acc = sec % 6 < 3 ? 2.5 : -2.0;                 // m/s²
+            if (v < 5 && acc < 0) acc = 2.5;
+            for (int i = 0; i < 100; i++) {
+                tt[0] += 0.01;
+                v += acc * 0.01;
+                spd[0] = v;
+                run.accept(new double[]{acc / G, 0}, carToDev);
+            }
+            m.gpsFix(new Fix(ms0 + (long) (tt[0] * 1000), 52.6, 1.3, v, null, null, 9, 0.9, tt[0]));
+        }
+        check(saved[0] != null, "calibrated itself from the GPS: " + m.status().get("auto"));
+        // braking now comes out negative, a left bend positive
+        m.takePeaks();
+        for (int i = 0; i < 60; i++) { tt[0] += 0.01; run.accept(new double[]{-0.6, 0}, carToDev); }
+        Map<String, String> pk = m.takePeaks();
+        check(pk != null && Math.abs(Double.parseDouble(pk.get("g_lon")) + 0.6) < 0.06, "braking after auto calibration: " + pk);
+        for (int i = 0; i < 60; i++) { tt[0] += 0.01; run.accept(new double[]{0, 0.5}, carToDev); }
+        pk = m.takePeaks();
+        check(pk != null && Math.abs(Double.parseDouble(pk.get("g_lat")) - 0.5) < 0.06, "left bend after auto calibration: " + pk);
+        // the phone tilts 20 degrees further back in its holder: the next stop levels it again
+        double[][] moved = rot(a, b + Math.toRadians(20));
+        spd[0] = 0;
+        List<Double> before = saved[0];
+        for (int i = 0; i < 400; i++) { tt[0] += 0.01; run.accept(new double[]{0, 0}, moved); }
+        check(saved[0] != before && String.valueOf(m.status().get("auto")).startsWith("Levelled again"), "levelled again: " + m.status().get("auto"));
+        spd[0] = 10;
+        m.takePeaks();
+        for (int i = 0; i < 60; i++) { tt[0] += 0.01; run.accept(new double[]{-0.6, 0}, moved); }
+        pk = m.takePeaks();
+        check(pk != null && Math.abs(Double.parseDouble(pk.get("g_lon")) + 0.6) < 0.06 && Math.abs(Double.parseDouble(pk.get("g_vmax")) - 1) < 0.06,
+                "braking after the phone moved: " + pk);
+    }
+
+    static double[][] rot(double a, double b) {
+        double[][] rz = {{Math.cos(a), -Math.sin(a), 0}, {Math.sin(a), Math.cos(a), 0}, {0, 0, 1}};
+        double[][] rx = {{1, 0, 0}, {0, Math.cos(b), -Math.sin(b)}, {0, Math.sin(b), Math.cos(b)}};
+        double[][] out = new double[3][3];
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) out[i][j] += rx[i][k] * rz[k][j];
+        return out;
+    }
+
+    /** Layouts: saved on the device, applied to settings, and the shared library in (stand-in) S3. */
+    @SuppressWarnings("unchecked")
+    /** The car's apps from the apps' bucket (only those it has), and its address told to the account. */
+    static void apps(File pki, int credPort, int s3Port) throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("apps").toFile();
+        Map<String, String> s = Certs.parseSecrets(read(new File(pki, "Secrets.h")));
+        File certs = new File(dir, "certs");
+        Certs.write(certs, s.get("ca"), s.get("cert"), s.get("key"));
+        Config c = new Config();
+        c.apply(Json.obj("s3_bucket", "rallydash-logs-123", "cred_host", "localhost:" + credPort, "thing_name", "rally_tracker",
+                "s3_endpoint", "http://127.0.0.1:" + s3Port), true);
+        Uploader u = new Uploader(c, new File(dir, "logs"), certs, new File(dir, "upload.json"), () -> null);
+        Services sv = new Services(new File(dir, "services.json"));
+        AppStore st = new AppStore(c, new File(dir, "apps"), u, sv, () -> Json.obj("ip", "192.168.8.101", "dash_port", 8080,
+                "trip_port", 8090, "key", "AB12 CD34", "version", "2.7.0"));
+        check(st.bucket().equals("rallydash-apks-123"), "apps' bucket next to the log bucket: " + st.bucket());
+        st.carDoc(Json.obj("apk_bucket", "rallydash-apks-123"));
+        st.refresh();
+        check(st.list().stream().noneMatch(x -> Boolean.TRUE.equals(x.get("ready"))) && "No apps put up yet".equals(st.status().get("message")),
+                "nothing put up yet: nothing fetched");
+        byte[] dash = new byte[300000], ctl = "controller apk".getBytes(StandardCharsets.UTF_8);
+        new java.util.Random(1).nextBytes(dash);
+        check(u.s3("rallydash-apks-123", "PUT", "apks/dash/2.7.0/RallyDash-Dashboard-2.7.0.apk", "", dash, "application/vnd.android.package-archive", null).code == 200
+                && u.s3("rallydash-apks-123", "PUT", "apks/controller/2.7.1/RallyDash-Controller-2.7.1.apk", "", ctl, null, null).code == 200
+                && u.s3("rallydash-apks-123", "PUT", "apks/trip/2.7.0/RallyDash-Tripmeter-2.7.0.apk", "", ctl, null, null).code == 200, "apps put up");
+        String idx = Json.write(Json.obj("apps", Json.obj(
+                "dash", Json.obj("version", "2.7.0", "key", "apks/dash/2.7.0/RallyDash-Dashboard-2.7.0.apk", "size", dash.length),
+                "trip", Json.obj("version", "2.7.0", "key", "apks/trip/2.7.0/RallyDash-Tripmeter-2.7.0.apk", "size", ctl.length),
+                "controller", Json.obj("version", "2.7.1", "key", "apks/controller/2.7.1/RallyDash-Controller-2.7.1.apk", "size", ctl.length))));
+        u.s3("rallydash-apks-123", "PUT", "apks/index.json", "", idx.getBytes(StandardCharsets.UTF_8), "application/json", null);
+        // a car set up before accounts has everything on: all three
+        st.refresh();
+        check("2.7.0".equals(st.version("dash")) && "2.7.1".equals(st.version("controller")) && "2.7.0".equals(st.version("trip")),
+                "fetched the listed apps: " + st.list());
+        check(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(st.file("dash").toPath()), dash), "the dash app arrived whole (300 kB, streamed)");
+        check(st.fileName("dash").equals("RallyDash-Dash-2.7.0.apk"), "its download name: " + st.fileName("dash"));
+        check(AppStore.compare("2.7.1", "2.7.0") > 0 && AppStore.compare("2.10.0", "2.9.9") > 0 && AppStore.compare("2.7.0", "2.7.0") == 0
+                && AppStore.compare("2.7", "2.7.0") == 0, "versions compared as numbers");
+        // a managed car with only the Dashboard: the trip app isn't handed out, the controller still is
+        long far = System.currentTimeMillis() + 30L * 86400000;
+        sv.update(Json.obj("managed", true, "services", Json.obj("dashboard", Json.obj("until_ms", far, "renews", true)), "grace_days", 7),
+                System.currentTimeMillis());
+        check(st.file("trip") == null && st.file("dash") != null && st.file("controller") != null, "only the apps the car has are handed out");
+        check(st.list().stream().map(x -> (String) x.get("app")).collect(java.util.stream.Collectors.toList()).equals(Arrays.asList("controller", "dash")),
+                "the Apps page lists the controller and the dash: " + st.list());
+        st.refresh();
+        check("Up to date".equals(st.status().get("message")), "nothing newer: nothing fetched again");
+        // its address, for the account site
+        st.report(true);
+        Uploader.S3Reply r = u.s3("GET", "cars/rally_tracker/controller.json", "", null, null);
+        Map<String, Object> m = Json.parseObject(r.text());
+        check(r.code == 200 && "192.168.8.101".equals(m.get("ip")) && "AB12 CD34".equals(m.get("key")) && m.get("updated_ms") != null,
+                "told the account where it is: " + m);
+    }
+
+    static void layouts(File pki, int credPort, int s3Port) throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("lay").toFile();
+        Config c = new Config();
+        Map<String, Object> cur = Layouts.fromConfig(c);
+        check("stock".equals(cur.get("tiles")) && cur.get("shift_rpm") != null, "the car's layout: " + cur);
+        Map<String, Object> mine = Json.obj("tiles", Arrays.asList(Json.obj("f", "clt", "warn", 95), Json.obj("f", "g_lat"),
+                Json.obj("f", "gps_speed"), Json.obj("f", "oil_press")), "show_gear", true, "shift_rpm", 6800);
+        Map<String, Object> clean = Layouts.clean(c, mine);
+        check(((List<Object>) clean.get("tiles")).size() == 4 && Boolean.TRUE.equals(clean.get("show_gear"))
+                && ((Number) clean.get("shift_rpm")).intValue() == 6800 && clean.get("speed_unit") != null, "a layout made whole: " + clean);
+        boolean bad = false;
+        try { Layouts.clean(c, Json.obj("tiles", Arrays.asList(Json.obj("f", "clt")))); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "a 1-gauge layout refused");
+        bad = false;
+        try { Layouts.checkName("../etc"); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "a bad name refused");
+        Layouts ls = new Layouts(new File(dir, "layouts.json"));
+        ls.save("Micra gravel", clean);
+        ls.save("Test day", Layouts.stock(c));
+        List<Map<String, Object>> l = ls.list();
+        l.removeIf(x -> Boolean.TRUE.equals(x.get("builtin")));          // the two stock dashboards come first
+        check(l.size() == 2 && l.get(0).get("name").equals("Micra gravel") && ((Number) l.get(0).get("gauges")).intValue() == 4
+                && l.get(1).get("gauges").equals("stock"), "saved layouts: " + l);
+        Map<String, Object> back = ls.get("Micra gravel");
+        check(Layouts.toSettings(back).toString().equals(Layouts.toSettings(Json.parseObject(Json.write(clean))).toString()), "loaded as saved: " + back + " / " + clean);
+        c.apply(Layouts.toSettings(back), true);
+        check(c.dashTiles.size() == 4 && c.showGear && c.shiftRpm == 6800, "applied to the settings");
+        c.apply(Layouts.toSettings(ls.get("Test day")), true);
+        check(c.dashTiles.isEmpty(), "stock applied");
+        ls.delete("Test day");
+        check(ls.list().size() == 1 + 2, "deleted (the two stock dashboards stay)");
+        // the shared library
+        Map<String, String> s = Certs.parseSecrets(read(new File(pki, "Secrets.h")));
+        File certs = new File(dir, "certs");
+        Certs.write(certs, s.get("ca"), s.get("cert"), s.get("key"));
+        c.apply(Json.obj("s3_bucket", "rally-logs", "cred_host", "localhost:" + credPort, "thing_name", "rally_tracker",
+                "s3_endpoint", "http://127.0.0.1:" + s3Port), true);
+        Uploader u = new Uploader(c, new File(dir, "logs"), certs, new File(dir, "upload.json"), () -> null);
+        Layouts.cloudPut(u, "Micra gravel", back);
+        Config obd = c.copy();
+        obd.apply(Json.obj("link", "obd"), true);
+        Layouts.cloudPut(u, "Night stage (12)", Layouts.clean(obd, Json.obj("tiles", "stock")));
+        List<Map<String, Object>> lib = Layouts.cloudList(u);
+        check(lib.size() == 2 && lib.get(0).get("name").equals("Micra gravel") && lib.get(0).get("source").equals("speeduino")
+                && lib.get(1).get("name").equals("Night stage (12)") && lib.get(1).get("source").equals("obd"), "library listed, by kind of car: " + lib);
+        check(Json.write(Layouts.cloudGet(u, "Micra gravel", "speeduino")).equals(Json.write(back)), "downloaded as uploaded");
+        Layouts.cloudDelete(u, "Micra gravel", "speeduino");
+        check(Layouts.cloudList(u).size() == 1, "removed from the library");
+        String why = "";
+        try { Layouts.cloudGet(u, "Nope", "obd"); } catch (IOException e) { why = e.getMessage(); }
+        check(why.contains("404"), "missing layout: " + why);
+        // the car's setup backup: nothing before the phone is set up; then latest and today's; restore
+        Layouts dev = new Layouts(new File(dir, "layouts2.json"));
+        dev.save("Micra gravel", back);
+        Config car = c.copy();
+        car.apply(Json.obj("setup_done", false, "dash_tiles", back.get("tiles"), "link", "bluetooth", "bt_device", "00:11:22:33:44:55",
+                "coolant_alarm", 108, "admin_pin", "1234"), true);
+        Backup bk = new Backup(new Backup.Source() {
+            public Config cfg() { return car; }
+            public Layouts layouts() { return dev; }
+        }, u);
+        String refused = "";
+        try { bk.save(car); } catch (IOException e) { refused = e.getMessage(); }
+        check(refused.startsWith("Not until this phone is set up"), "no backup before setup: " + refused);
+        car.setupDone = true;
+        bk.save(car);
+        List<Map<String, Object>> items = bk.list(car);
+        check(items.size() == 2 && items.get(0).get("name").equals("latest") && ((String) items.get(1).get("name")).matches("\\d{8}"),
+                "backups listed: " + items);
+        Map<String, Object> b = bk.get(car, "latest");
+        Map<String, Object> st = Backup.settingsOf(b);
+        check(st.get("bt_device").equals("00:11:22:33:44:55") && ((Number) st.get("coolant_alarm")).intValue() == 108
+                && !st.containsKey("admin_pin") && !st.containsKey("thing_name") && !st.containsKey("motion_cal")
+                && ((Map<String, Object>) b.get("layouts")).containsKey("Micra gravel"), "backup holds the setup, not the PIN or identity: " + st.keySet());
+        Config fresh = new Config();
+        fresh.apply(st, true);
+        check(fresh.dashTiles.size() == 4 && fresh.coolantAlarm == 108 && fresh.btDevice.equals("00:11:22:33:44:55"), "restored onto a fresh phone");
+        Layouts dev2 = new Layouts(new File(dir, "layouts3.json"));
+        check(dev2.putAll((Map<String, Object>) b.get("layouts")) == 1 && dev2.get("Micra gravel") != null, "layouts restored");
+        // the event library: an event's stage list saved once, loaded on another car
+        List<Map<String, Object>> ss = Trip.cleanStages(Arrays.asList(Json.obj("name", "SS1 Chipping", "len_m", 7420, "bogey_s", 525),
+                Json.obj("name", "SS2", "len_m", 12300, "bogey_s", 850)));
+        StageLists.put(u, "Riponian 2026", ss);
+        List<Map<String, Object>> evs = StageLists.list(u);
+        check(evs.size() == 1 && evs.get(0).get("name").equals("Riponian 2026"), "event library listed: " + evs);
+        List<Map<String, Object>> back2 = StageLists.get(u, "Riponian 2026");
+        check(Json.write(back2).equals(Json.write(ss)), "event loaded as saved");
+        StageLists.delete(u, "Riponian 2026");
+        check(StageLists.list(u).isEmpty(), "event removed");
+        // the backup carries the stage list too
+        Backup bk2 = new Backup(new Backup.Source() {
+            public Config cfg() { return car; }
+            public Layouts layouts() { return dev; }
+            public List<Map<String, Object>> stages() { return ss; }
+        }, u);
+        bk2.save(car);
+        check(Json.write(bk2.get(car, "latest").get("stages")).equals(Json.write(ss)), "the stage list is in the backup");
+        // the car's name follows the account site: none there keeps the car's own; a rename is passed on once
+        final List<String> named = new ArrayList<>();
+        Config nc = car.copy();
+        nc.apply(Json.obj("vehicle_name", "Micra K11"), true);
+        CarName cn = new CarName(nc, u, named::add);
+        check(cn.check() == null && named.isEmpty() && !cn.fromAccount(), "no name on the account site: the car keeps its own");
+        u.s3("PUT", CarName.key(nc), "", Json.write(Json.obj("name", "Mini R56", "updated_ms", 1)).getBytes(java.nio.charset.StandardCharsets.UTF_8), "application/json");
+        check("Mini R56".equals(cn.check()) && named.equals(Arrays.asList("Mini R56")) && cn.fromAccount(), "renamed on the account site: passed on " + named);
+        nc.apply(Json.obj("vehicle_name", "Mini R56"), true);
+        cn.check();
+        check(named.size() == 1, "the same name again: nothing to do");
+        // ... and the same file says what the car has paid for
+        File svf = new File(dir, "services-test.json");
+        svf.delete();
+        Services sv = new Services(svf);
+        CarName cn2 = new CarName(nc, u, n2 -> {}, sv);
+        check(cn2.check() != null && !sv.managed() && sv.paid("dashboard", System.currentTimeMillis()),
+                "a car file without services (made before accounts): not managed, everything on");
+        long t0 = System.currentTimeMillis();
+        u.s3("PUT", CarName.key(nc), "", Json.write(Json.obj("name", "Mini R56", "managed", true, "grace_days", 7,
+                "services", Json.obj("dashboard", Json.obj("until_ms", t0 + 86400000L * 30, "renews", true),
+                        "tracking", Json.obj("until_ms", t0 - 86400000L * 2, "renews", true)))).getBytes(java.nio.charset.StandardCharsets.UTF_8), "application/json");
+        cn2.check();
+        sv.tick(t0, 0.0);
+        check(sv.managed() && sv.on("dashboard") && sv.on("tracking") && !sv.on("trip") && !sv.on("camera"),
+                "managed: the dashboard (paid), tracking (2 days overdue: grace) on; trip and camera off");
+        check("grace".equals(((Map<String, Object>) ((Map<String, Object>) sv.status(t0).get("services")).get("tracking")).get("state")),
+                "tracking shows as overdue");
+        long late = t0 + 86400000L * 6;                  // tracking's grace is over (2 + 6 > 7 days)
+        sv.tick(late, 25.0);                             // driving at 25 m/s
+        check(sv.on("tracking"), "grace over, but the car is moving: tracking stays on");
+        sv.tick(late + 30000, 0.0);
+        check(sv.on("tracking"), "stopped for 30 s: still on");
+        sv.tick(late + 30000 + 61000, 0.0);
+        check(!sv.on("tracking") && sv.on("dashboard"), "stopped for a minute: tracking off, the dashboard still on");
+        Services again = new Services(svf);
+        again.tick(late + 100000, 30.0);
+        check(again.managed() && again.on("dashboard") && !again.on("tracking") && !again.on("trip"),
+                "kept on the phone: after a restart (no signal), the same, applied at once even while moving");
+        u.s3("PUT", CarName.key(nc), "", Json.write(Json.obj("name", "Mini R56", "managed", true, "grace_days", 7,
+                "services", Json.obj("dashboard", Json.obj("until_ms", t0 + 86400000L * 30), "tracking", Json.obj("until_ms", late + 86400000L * 30),
+                        "trip", Json.obj("until_ms", late + 86400000L * 30)))).getBytes(java.nio.charset.StandardCharsets.UTF_8), "application/json");
+        cn2.check();
+        sv.tick(late + 120000, 30.0);
+        check(sv.on("tracking") && sv.on("trip"), "paid again: on straight away, even while moving");
+        Services newCar = new Services(new File(dir, "services-new.json"));
+        newCar.markManaged();
+        newCar.tick(t0, null);
+        check(!newCar.on("dashboard") && !newCar.on("logging"), "just registered with a code, not checked yet: nothing on");
+        // the two stock dashboards: listed, loadable, valid on a car, and read only
+        Layouts lts = new Layouts(new File(dir, "layouts-stock.json"));
+        List<Map<String, Object>> ll = lts.list();
+        check(ll.size() >= 2 && Layouts.STOCK_SPEEDUINO.equals(ll.get(0).get("name")) && Layouts.STOCK_OBD2.equals(ll.get(1).get("name"))
+                && Boolean.TRUE.equals(ll.get(0).get("builtin")), "the stock Speeduino and OBD2 dashboards are listed first");
+        for (String sn : new String[]{Layouts.STOCK_SPEEDUINO, Layouts.STOCK_OBD2}) {
+            Map<String, Object> sl = lts.get(sn);
+            Config cc = car.copy();
+            cc.apply(Layouts.toSettings(sl), true);
+            check(cc.dashTiles.size() == 8 && cc.dashTiles.get(0).get("f").equals("clt") && Double.valueOf(108).equals(cc.dashTiles.get(0).get("alarm")),
+                    sn + ": 8 gauges with limits, accepted by the car's settings");
+            boolean stockRefused = false;
+            try { lts.save(sn, sl); } catch (IllegalArgumentException e) { stockRefused = true; }
+            check(stockRefused, sn + ": can't be overwritten");
+        }
+        Config sp = car.copy();
+        sp.apply(Layouts.toSettings(lts.get(Layouts.STOCK_SPEEDUINO)), true);
+        check(sp.dashLamps.size() == 12, "Stock Speeduino: 12 status lights");
+        check("dashboard".equals(Engine.serviceFor(dev("dash"), "dash"))
+                && "trip".equals(Engine.serviceFor(dev("display"), "trip"))
+                && "camera".equals(Engine.serviceFor(dev("camera"), "dash"))
+                && Engine.serviceFor(dev("browser"), "dash") == null
+                && Engine.serviceFor(Pairing.LOCAL, "dash") == null,
+                "which app needs which service (laptops and the controller itself need none)");
+        java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + s3Port + "/").openConnection();
+        Map<String, Object> got = Json.parseObject(Uploader.readAll(h.getInputStream()));
+        check(((List<Object>) got.get("problems")).isEmpty(), "library and backup signatures (botocore), list query included: " + got.get("problems"));
+    }
+
+    /** The Speeduino status bits for the status lights, and the lights' setting. */
+    @SuppressWarnings("unchecked")
+    static void statusLamps() {
+        Map<String, Object> v = Json.obj("rpm", 3000, "engine", Json.obj("running", true, "warmup", true, "tps_ae", true),
+                "status1", Json.obj("dfco", true), "status2", Json.obj("sync", true), "status3", Json.obj("half_sync", true),
+                "protect", Json.obj("oil", true), "status4", Json.obj("fan", true),
+                "outputs", Arrays.asList(false, false, true, false, false, false, false, false),
+                "launch", Json.obj("clutch", true, "armed", false, "fault", false));
+        Map<String, Object> d = Speeduino.decode(Speeduino.encode(v, 123, 74), 1, 74);
+        Map<String, Object> eng = (Map<String, Object>) d.get("engine");
+        check(Boolean.TRUE.equals(eng.get("warmup")) && Boolean.TRUE.equals(eng.get("tps_ae")) && Boolean.FALSE.equals(eng.get("map_de"))
+                && Boolean.TRUE.equals(((Map<String, Object>) d.get("status1")).get("dfco"))
+                && Boolean.TRUE.equals(((Map<String, Object>) d.get("status3")).get("half_sync"))
+                && Boolean.TRUE.equals(((Map<String, Object>) d.get("protect")).get("oil"))
+                && Boolean.TRUE.equals(((Map<String, Object>) d.get("status4")).get("fan"))
+                && ((List<Object>) d.get("outputs")).get(2).equals(true) && ((List<Object>) d.get("outputs")).get(0).equals(false)
+                && Boolean.TRUE.equals(((Map<String, Object>) d.get("launch")).get("clutch")), "status bits decoded: " + d);
+        Map<String, Object> shortReply = Speeduino.decode(Speeduino.encode(v, 41, -1), 1, -1);
+        check(!shortReply.containsKey("status3") && !shortReply.containsKey("outputs") && shortReply.containsKey("status1"),
+                "a 40-byte reply has no status3/4 or outputs");
+        Config c = new Config();
+        c.apply(Json.obj("dash_lamps", "[{\"f\":\"sync\"},{\"f\":\"out3\",\"label\":\"LAMBDA PWR\"},{\"f\":\"fan\",\"label\":\"\"}]"), true);
+        check(c.dashLamps.size() == 3 && "LAMBDA PWR".equals(c.dashLamps.get(1).get("label")) && !c.dashLamps.get(2).containsKey("label"),
+                "status lights set: " + c.dashLamps);
+        boolean bad = false;
+        try { c.apply(Json.obj("dash_lamps", "[{\"f\":\"fan\",\"label\":\"<script>\"}]"), true); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad && c.dashLamps.size() == 3, "a bad light name refused");
+        Map<String, Object> lay = Layouts.fromConfig(c);
+        Config x = new Config();
+        x.apply(Layouts.toSettings(lay), true);
+        check(x.dashLamps.equals(c.dashLamps), "lights kept in a layout");
+    }
+
+    /** First-run setup: a new phone needs it, settings from before it existed don't; the kind of car from the link. */
+    static void setupAndSource() throws IOException {
+        File dir = java.nio.file.Files.createTempDirectory("setup").toFile();
+        File f = new File(dir, "settings.json");
+        check(!Config.load(f).setupDone, "a new phone is not set up");
+        java.nio.file.Files.write(f.toPath(), "{\"link\":\"bluetooth\",\"theme\":\"day\"}".getBytes(StandardCharsets.UTF_8));
+        check(Config.load(f).setupDone, "settings from before 1.8 count as set up");
+        Config c = new Config();
+        c.apply(Json.obj("setup_done", false), true);
+        c.save(f);
+        check(!Config.load(f).setupDone, "not set up stays not set up");
+        c.apply(Json.obj("link", "obd"), true);
+        check(c.source().equals("obd") && c.dashPublic("x").get("source").equals("obd"), "OBD-II car");
+        c.apply(Json.obj("link", "off"), true);
+        check(c.source().equals("none"), "no engine data");
+        c.apply(Json.obj("link", "usb"), true);
+        check(c.source().equals("speeduino"), "Speeduino car");
+        Map<String, String> sec = Certs.parseSecrets("const char RALLYDASH_S3_BUCKET[] = \"rallydash-logs-781962120734\";\n"
+                + "const char RALLYDASH_CRED_HOST[] = \"c28iwu6guq65uz.credentials.iot.eu-west-1.amazonaws.com\";\n"
+                + "const char AWS_IOT_ENDPOINT[] = \"a3gmzb7jorpee-ats.iot.eu-west-1.amazonaws.com\";\n"
+                + "const char RALLYDASH_ROLE_ALIAS[] = \"rallydash-logs\";\nconst char RALLYDASH_REGION[] = \"eu-west-1\";\n");
+        check("rallydash-logs-781962120734".equals(sec.get("s3_bucket")) && sec.get("cred_host").startsWith("c28iwu6guq65uz.credentials")
+                && sec.get("host").startsWith("a3gmzb7jorpee-ats") && "rallydash-logs".equals(sec.get("role_alias")) && "eu-west-1".equals(sec.get("region")),
+                "the car's file gives the bucket and credentials endpoint, not mixed up with the IoT host: " + sec);
+    }
+
+    /** Dashboard gauges: stock (empty), or 4, 8 or 12 with optional limits. */
+    static void dashTiles() {
+        Config c = new Config();
+        check(c.dashTiles.isEmpty(), "stock by default");
+        c.apply(Json.obj("dash_tiles", "[{\"f\":\"clt\",\"warn\":95,\"alarm\":\"\"},{\"f\":\"g_lat\",\"alarm\":1.2},{\"f\":\"gps_speed\"},{\"f\":\"oil_press\",\"warn\":\"20\"}]"), true);
+        check(c.dashTiles.size() == 4 && ((Number) c.dashTiles.get(0).get("warn")).doubleValue() == 95 && c.dashTiles.get(0).get("alarm") == null
+                && ((Number) c.dashTiles.get(3).get("warn")).doubleValue() == 20, "4 custom gauges: " + c.dashTiles);
+        Config d = c.copy();
+        check(d.dashTiles.equals(c.dashTiles) && c.dashPublic("x").get("dash_tiles").equals(c.dashTiles), "kept and sent to the dashboard");
+        boolean refused = false;
+        try { c.apply(Json.obj("dash_tiles", "[{\"f\":\"clt\"}]"), true); } catch (IllegalArgumentException e) { refused = true; }
+        check(refused && c.dashTiles.size() == 4, "1 gauge refused");
+        c.apply(Json.obj("dash_tiles", new ArrayList<Object>()), true);
+        check(c.dashTiles.isEmpty(), "back to stock");
+    }
+
+    /** Poor fixes (few satellites, high HDOP, impossible jumps) are not used. */
+    static void fixFilter() {
+        Config c = new Config();
+        Fix p = new Fix(1797400000000L, 52.3423, 1.6742, 0, null, null, 9, 0.9);
+        check(Engine.goodFix(c, p, new Fix(1797400001000L, 52.3423, 1.6742, 0.5, null, null, 9, 0.9)), "good fix used");
+        check(!Engine.goodFix(c, p, new Fix(1797400001000L, 52.3423, 1.6742, 30, null, null, 4, 10.7)), "HDOP 10.7 rejected");
+        check(!Engine.goodFix(c, p, new Fix(1797400001000L, 52.3423, 1.6742, 0, null, null, 3, 1.7)), "3 satellites rejected");
+        check(!Engine.goodFix(c, p, new Fix(1797400001000L, 52.3523, 1.6742, 30, null, null, 9, 0.9)), "a 1.1 km jump in 1 s rejected");
+    }
+
+    /** OBD-II: reply parsing, decoding, and the link against the simulated ELM327 car. */
+    @SuppressWarnings("unchecked")
+    static void obd() throws Exception {
+        check(Arrays.equals(Obd.parse("SEARCHING...\r41 0C 1A F8", 0x0C), new int[]{0x1A, 0xF8}), "parse with spaces and SEARCHING");
+        check(Arrays.equals(Obd.parse("410D3C", 0x0D), new int[]{0x3C}), "parse without spaces");
+        check(Obd.parse("NO DATA", 0x0D) == null && Obd.parse("7E8 03 41 0D 3C", 0x0D) == null, "NO DATA, headers on: nothing");
+        check(Arrays.equals(Obd.parse("04 41 0C 1A F8", 0x0C), new int[]{0x1A, 0xF8}), "parse a CAN line with a byte count");
+        check(((Number) Obd.decode(0x0C, new int[]{0x1A, 0xF8})[1]).intValue() == 1726, "rpm (0x1AF8 / 4)");
+        check(((Number) Obd.decode(0x05, new int[]{0x7B})[1]).intValue() == 83, "coolant 0x7B - 40");
+        check(((Number) Obd.decode(0x11, new int[]{0xFF})[1]).doubleValue() == 100.0, "throttle 100%");
+        check(Math.abs(((Number) Obd.decode(0x24, new int[]{0x80, 0x00})[1]).doubleValue() - 14.7) < 0.05, "lambda 1.0 = AFR 14.7");
+        check(Obd.supported(new long[]{0xBE3FA811L}, 0x0C) && !Obd.supported(new long[]{0xBE3FA811L}, 0x0A), "supported PIDs bitmap");
+
+        DashState st = new DashState();
+        Config c = new Config();
+        c.apply(Json.obj("link", "obd_sim"), true);
+        List<Map<String, Object>> got = Collections.synchronizedList(new ArrayList<Map<String, Object>>());
+        ObdLink l = new ObdLink(c, st, x -> new SimObdTransport(), (e, raw, now) -> got.add(e));
+        l.start();
+        long end = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < end && got.size() < 20) Thread.sleep(100);
+        l.shutdown();
+        check(got.size() >= 20, "OBD readings from the simulated car: " + got.size() + " " + st.link);
+        Map<String, Object> info = l.info();
+        check("ELM327 v1.5".equals(info.get("adapter")) && String.valueOf(info.get("protocol")).contains("15765") && ((Number) info.get("pids")).intValue() >= 12,
+                "adapter, protocol and values found: " + info);
+        if (got.size() > 0) {
+            Map<String, Object> e = got.get(got.size() - 1);
+            check(e.get("rpm") instanceof Integer && e.get("clt_c") != null && e.get("tps_pct") != null && "obd".equals(e.get("source"))
+                    && ((Map<String, Object>) e.get("status2")).get("sync").equals(true), "OBD reading as a Speeduino's: " + e);
+            check(Speeduino.alarms(e, c) != null, "alarms work on an OBD reading");
+            Map<String, String> aws = Obd.forAws(e);
+            String m = Tracker.message(new Fix(1797000000000L, 52.6, 1.3, 10, null, null, null, null), "", Arrays.asList("gps_ms"), null, aws);
+            check(m.contains("\"rpm\":\"") && m.contains("\"clt_c\":\"") && m.contains("\"ecu\":\"\""), "OBD fields in the AWS message: " + m);
+        }
+    }
+
+    static Map<String, String> pkMap(String lon, String lat, String vmax, String vmin, String yaw) {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("g_lon", lon); m.put("g_lat", lat); m.put("g_vmax", vmax); m.put("g_vmin", vmin); m.put("yaw", yaw);
+        return m;
+    }
+
+    static void outbox() throws IOException {
+        File d = java.nio.file.Files.createTempDirectory("ob").toFile();
+        Outbox o = new Outbox(d, 1000);
+        for (int i = 0; i < 25; i++) o.put("{\"n\":" + i + "}");
+        o.flush();
+        List<Object[]> p = o.peek(10);
+        check(p.size() == 10 && p.get(0)[0].equals("{\"n\":0}"), "outbox peek");
+        o.ack((Long) p.get(9)[1], 10);
+        o.close();
+        // a power cut part way through writing a line
+        try (FileOutputStream f = new FileOutputStream(new File(d, "queue.log"), true)) {
+            f.write("{\"n\":9".getBytes(StandardCharsets.UTF_8));
+        }
+        Outbox o2 = new Outbox(d, 1000);
+        check(o2.size() == 15, "outbox after restart: " + o2.size());
+        List<Object[]> p2 = o2.peek(100);
+        check(p2.get(0)[0].equals("{\"n\":10}") && p2.get(14)[0].equals("{\"n\":24}"), "outbox order after restart");
+        o2.put("{\"n\":25}");
+        o2.flush();
+        check(o2.peek(100).size() == 16, "outbox adds after a cut line");
+        o2.close();
+        Outbox o3 = new Outbox(new File(d, "small"), 5);
+        for (int i = 0; i < 9; i++) o3.put("{\"n\":" + i + "}");
+        o3.flush();
+        List<Object[]> p3 = o3.peek(100);
+        check(p3.size() <= 5 && p3.get(p3.size() - 1)[0].equals("{\"n\":8}") && o3.dropped() >= 4, "outbox keeps the newest when full");
+        o3.close();
+    }
+
+    static void framer() {
+        byte[] data = new byte[123];
+        data[0] = 5;
+        byte[] reply = Speeduino.frame(data, 0x6E);
+        Speeduino.Framer fr = new Speeduino.Framer(0x6E, 123, 0);
+        byte[] junk = {1, 2, 3, 0x6E, 9};
+        List<byte[]> got = new ArrayList<>();
+        double t = 100;
+        got.addAll(fr.feed(junk, junk.length, t));
+        // split across reads
+        got.addAll(fr.feed(Arrays.copyOfRange(reply, 0, 50), 50, t + 0.5));
+        got.addAll(fr.feed(Arrays.copyOfRange(reply, 50, reply.length), reply.length - 50, t + 0.51));
+        got.addAll(fr.feed(new byte[0], 0, t + 0.7));
+        check(got.size() == 1 && got.get(0).length == 123 && got.get(0)[0] == 5, "framer finds the reply after junk: " + got.size());
+    }
+
+    static void config() throws IOException {
+        Config c = new Config();
+        try {
+            c.copy().apply(Json.obj("poll_hz", "fast"), true);
+            check(false, "config refuses a bad number");
+        } catch (IllegalArgumentException e) {
+            check(true, "");
+        }
+        try {
+            c.copy().apply(Json.obj("nonsense", 1), true);
+            check(false, "config refuses an unknown setting");
+        } catch (IllegalArgumentException e) {
+            check(true, "");
+        }
+        File f = File.createTempFile("cfg", ".json");
+        Config d = c.copy();
+        d.apply(Json.obj("link", "usb", "baud", "57600", "tracker", true, "extra_fields", "gps_ms, alt", "admin_pin", "4321"), true);
+        d.save(f);
+        Config e = Config.load(f);
+        check(e.link.equals("usb") && e.baud == 57600 && e.tracker && e.extraFields.equals(Arrays.asList("gps_ms", "alt")),
+                "config saved and loaded");
+        check(!e.toMap(false).containsKey("admin_pin") && Boolean.TRUE.equals(e.toMap(false).get("admin_pin_set")),
+                "the PIN is not shown");
+        f.delete();
+    }
+
+    /** The tracker through a TLS broker that wants a client certificate, with the broker going away for a while. */
+    static void aws(File pki, int port) throws Exception {
+        Map<String, String> s = Certs.parseSecrets(read(new File(pki, "Secrets.h")));
+        check(s.get("ca") != null && s.get("cert") != null && s.get("key") != null && "rally_tracker".equals(s.get("thing")),
+                "Secrets.h parsed");
+        File dir = java.nio.file.Files.createTempDirectory("aws").toFile();
+        File certs = new File(dir, "certs");
+        Certs.write(certs, s.get("ca"), s.get("cert"), s.get("key"));
+        boolean bad = false;
+        for (String[] x : Certs.check(certs)) if (x[0].equals("fail")) bad = true;
+        check(!bad, "certificates check");
+        Config c = new Config();
+        c.apply(Json.obj("tracker", true, "aws_host", "localhost", "aws_port", port, "thing_name", "rally_tracker", "aws_hz", 10), true);
+        Tracker t = new Tracker(c, new File(dir, "queue"), certs, n -> "AA,BB");
+        // managing from the account site (2.8.0): requests on RALLY/CMD/<thing>, replies on RALLY/REPLY/<thing>
+        Manage mg = new Manage(new Manage.Pages() {
+            @Override public void dash(Http.Request q, Http.Response r) throws IOException {
+                r.json(200, Json.obj("path", q.path, "local", q.local(), "body", q.text()));
+            }
+            @Override public void trip(Http.Request q, Http.Response r) throws IOException { r.json(200, Json.obj("trip", true)); }
+        }, t::reply);
+        t.onRequests(mg::request);
+        t.start();
+        long t0 = System.currentTimeMillis();
+        for (int i = 0; i < 30; i++) {
+            t.onFix(new Fix(t0 + i * 1000L, 52.6, 1.3 + i * 1e-4, 20, null, 40.0, 9, 0.9));
+            Thread.sleep(110);
+        }
+        long end = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < end && ((Number) t.status().get("sent")).intValue() < 30) Thread.sleep(100);
+        Map<String, Object> st = t.status();
+        check("connected".equals(st.get("state")) && ((Number) st.get("sent")).intValue() == 30 && ((Number) st.get("queue")).intValue() == 0,
+                "all sent to the broker: " + st);
+        check(t.managed(), "listening for the account site");
+        // the account site's side: publishes a request, listens for the reply
+        Mqtt site = new Mqtt("localhost", port, "tester-site", 30, Certs.socketFactory(certs));
+        java.util.List<String> got = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        site.onMessage((topic, payload) -> got.add(topic + " " + new String(payload, StandardCharsets.UTF_8)));
+        site.connect(5000);
+        site.subscribe(Tracker.replyTopic("rally_tracker"));
+        Thread.sleep(300);
+        site.publish(Tracker.cmdTopic("rally_tracker"), Json.write(Json.obj("id", "r1", "ts", System.currentTimeMillis() / 1000.0,
+                "method", "POST", "path", "/api/settings", "body", Json.obj("units", "km"))).getBytes(StandardCharsets.UTF_8));
+        end = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < end && got.isEmpty()) Thread.sleep(50);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> rep = got.isEmpty() ? null : (Map<String, Object>) Json.parse(got.get(0).substring(got.get(0).indexOf(' ') + 1));
+        check(rep != null && got.get(0).startsWith("RALLY/REPLY/rally_tracker ") && "r1".equals(rep.get("id")) && ((Number) rep.get("status")).intValue() == 200
+                && String.valueOf(rep.get("data")).contains("\"local\":true") && String.valueOf(rep.get("data")).contains("units"),
+                "a request from the account site runs as the controller's own screen, and the answer comes back: " + got);
+        check(mg.count() == 1, "counted");
+        site.close();
+        t.stop();
+        check(!t.managed(), "stopped: not listening");
+    }
+
+    @SuppressWarnings("unchecked")
+    static void manage() {
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 25000; i++) big.append("0123456789");
+        String bigS = big.toString();
+        Manage m = new Manage(new Manage.Pages() {
+            @Override public void dash(Http.Request q, Http.Response r) throws IOException {
+                if (q.path.equals("/big")) r.text(200, "text/html; charset=utf-8", bigS);
+                else if (q.path.equals("/bin")) r.send(200, "image/png", new byte[]{1, 2, 3, (byte) 0xFF}, null);
+                else if (q.path.equals("/boom")) throw new IOException("boom");
+                else if (q.path.equals("/none")) { /* sends nothing */ }
+                else r.json(200, Json.obj("ok", true, "q", q.query));
+            }
+            @Override public void trip(Http.Request q, Http.Response r) throws IOException { r.json(201, Json.obj("trip", q.path)); }
+        }, p -> true);
+        long now = System.currentTimeMillis();
+        java.util.function.Function<List<byte[]>, Map<String, Object>> first = l -> (Map<String, Object>) Json.parse(new String(l.get(0), StandardCharsets.UTF_8));
+        Map<String, Object> r = first.apply(m.run(Json.obj("id", "a", "path", "/api/home", "query", "x=1"), now));
+        check(((Number) r.get("status")).intValue() == 200 && String.valueOf(r.get("data")).contains("x=1") && Boolean.FALSE.equals(r.get("b64"))
+                && ((Number) r.get("parts")).intValue() == 1, "manage: a GET relayed, JSON back as text");
+        check(((Number) first.apply(m.run(Json.obj("id", "b", "port", "trip", "path", "/api/state"), now)).get("status")).intValue() == 201, "manage: the trip port");
+        List<byte[]> parts = m.run(Json.obj("id", "c", "path", "/big"), now);
+        StringBuilder back = new StringBuilder();
+        for (byte[] p : parts) back.append(((Map<String, Object>) Json.parse(new String(p, StandardCharsets.UTF_8))).get("data"));
+        check(parts.size() == 3 && back.toString().equals(bigS), "manage: a big page in parts of " + Manage.PART + ": " + parts.size());
+        r = first.apply(m.run(Json.obj("id", "d", "path", "/bin"), now));
+        check(Boolean.TRUE.equals(r.get("b64")) && "AQID/w==".equals(r.get("data")), "manage: binary as base64");
+        check(((Number) first.apply(m.run(Json.obj("id", "e", "path", "/api/stream"), now)).get("status")).intValue() == 501, "manage: no live streams");
+        check(((Number) first.apply(m.run(Json.obj("id", "f", "path", "/../x"), now)).get("status")).intValue() == 400, "manage: no ..");
+        check(((Number) first.apply(m.run(Json.obj("id", "g", "method", "DELETE", "path", "/x"), now)).get("status")).intValue() == 405, "manage: GET or POST only");
+        check(((Number) first.apply(m.run(Json.obj("id", "h", "ts", now / 1000.0 - 600, "path", "/x"), now)).get("status")).intValue() == 408, "manage: too old");
+        check(((Number) first.apply(m.run(Json.obj("id", "i", "path", "/boom"), now)).get("status")).intValue() == 500, "manage: an error is an answer");
+        check(((Number) first.apply(m.run(Json.obj("id", "j", "path", "/none"), now)).get("status")).intValue() == 404, "manage: nothing sent: 404");
+        check(m.run(Json.obj("path", "/x"), now).isEmpty(), "manage: no id, no answer");
+    }
+
+    static void sendLocation() throws Exception {
+        File d = java.nio.file.Files.createTempDirectory("rdloc").toFile();
+        check(!new Config().sendLocation, "send location: off when installed");
+        File f = new File(d, "settings.json");
+        java.nio.file.Files.write(f.toPath(), "{\"tracker\": true, \"thing_name\": \"veh-x\"}".getBytes(StandardCharsets.UTF_8));
+        check(Config.load(f).sendLocation, "send location: a car that was already sending (before 2.8.1) carries on");
+        java.nio.file.Files.write(f.toPath(), "{\"tracker\": true, \"send_location\": false}".getBytes(StandardCharsets.UTF_8));
+        check(!Config.load(f).sendLocation, "send location: off stays off");
+        Config c = new Config();
+        c.tracker = true;            // as registering does: the connection, not the location
+        c.save(f);
+        check(!Config.load(f).sendLocation, "send location: registering doesn't turn it on");
+        Map<String, Object> on = new java.util.HashMap<>();
+        on.put("send_location", true);
+        c.apply(on, true);
+        check(c.sendLocation && Boolean.TRUE.equals(c.toMap(true).get("send_location")), "send location: turned on, and saved");
+    }
+
+    static void openApps() {
+        check(Engine.openApps("/apps") && Engine.openApps("/api/apps") && Engine.openApps("/apps/dash.apk") && Engine.openApps("/apps/trip.apk")
+                && Engine.openApps("/apps/camera.apk"), "apps page: open to the car's network");
+        check(!Engine.openApps("/apps/controller.apk") && !Engine.openApps("/settings") && !Engine.openApps("/api/apps/check")
+                && !Engine.openApps("/apps/../settings"), "apps page: nothing else is (not the controller's app, settings or checking)");
+    }
+
+    /** 2.8.6: with "Send the car's location" off, no positions go, but crew messages (sendNow) still do. */
+    static void locationOffMessagesGo() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("locoff").toFile();
+        Config c = new Config();
+        c.apply(Json.obj("tracker", true, "aws_hz", 1), true);
+        Tracker t = new Tracker(c, new File(dir, "queue"), new File(dir, "certs"), n -> "");
+        t.setGate(() -> true);                 // Tracking paid
+        t.setPositionGate(() -> false);        // the location switch off
+        long t0 = 1797400000000L;
+        for (int i = 0; i < 3; i++) t.onFix(new Fix(t0 + i * 1100, 52.6, 1.3, 20, null, null, 9, 0.9));
+        check(((Number) t.status().get("made")).intValue() == 0, "location off: no positions sent");
+        t.sendNow(null);                       // a crew message going out
+        check(((Number) t.status().get("made")).intValue() == 1, "location off: a crew message still goes");
+        check(String.valueOf(t.status().get("message")).contains("Crew messages still go") && Boolean.FALSE.equals(t.status().get("positions")),
+                "location off: the status says so: " + t.status().get("message"));
+        t.setGate(() -> false);                // no Tracking
+        t.sendNow(null);
+        check(((Number) t.status().get("made")).intValue() == 1, "no Tracking: nothing goes");
+        t.stop();
+    }
+
+    /** 2.9.0: the camera streams to the controller's address (RallyDash's for the car, or one set on it) unless it has
+     *  its own; the controller takes RallyDash's from the car file, or the one set in its Settings. */
+    static void videoFromController() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("camv").toFile();
+        FakeCam fc = new FakeCam(dir);
+        CamEngine ce = new CamEngine(fc);
+        ce.tick(100);
+        check(!fc.calls.stream().anyMatch(x -> x.startsWith("stream ")) && String.valueOf(ce.status().get("message")).contains("No live video address"),
+                "video: no address anywhere: records only (" + ce.status().get("message") + ")");
+        String auto = "rtsp://veh-1:pw123@rally-tracker.co.uk:8554/car/veh-1";
+        ce.setFeed(Json.obj("queue", 0, "video_url", auto), 100.5, "http://x");
+        ce.tick(101);
+        check(fc.has("stream " + auto), "video: the controller's address is used: " + fc.calls);
+        ce.connected();
+        String other = "srt://rally-tracker.co.uk:8890?streamid=publish:car/veh-1:veh-1:pw456";
+        fc.calls.clear();
+        ce.setFeed(Json.obj("queue", 0, "video_url", other), 102, "http://x");
+        ce.tick(102.5);
+        check(fc.calls.contains("stopstream") && fc.has("stream " + other), "video: a new address from the controller: restarted: " + fc.calls);
+        String mine = "rtsp://me:x@my.server:8554/cam";
+        fc.calls.clear();
+        ce.change(Json.obj("url", mine));
+        ce.tick(103);
+        check(fc.has("stream " + mine), "video: the phone's own address wins: " + fc.calls);
+        ce.setFeed(Json.obj("queue", 0, "video_url", "not a url"), 104, "http://x");
+        ce.change(Json.obj("url", ""));
+        fc.calls.clear();
+        ce.tick(105);
+        check(!fc.calls.stream().anyMatch(x -> x.startsWith("stream ")), "video: a bad address from the controller isn't used: " + fc.calls);
+        // the controller's setting
+        Config c = new Config();
+        c.apply(Json.obj("video_url", "rtsp://a:b@c:8554/d"), true);
+        check(c.videoUrl.equals("rtsp://a:b@c:8554/d") && String.valueOf(c.toMap(false).get("video_url")).contains("\u2022")
+                && c.toMap(true).get("video_url").equals("rtsp://a:b@c:8554/d"), "video: set on the controller; its password hidden on the page");
+        c.apply(Json.obj("video_url", "rtsp://a:\u2022\u2022\u2022\u2022@c:8554/d"), true);
+        check(c.videoUrl.equals("rtsp://a:b@c:8554/d"), "video: the page sending it back hidden changes nothing");
+        boolean bad = false;
+        try { c.apply(Json.obj("video_url", "http://x"), true); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "video: only rtsp, srt or rtmp addresses");
+        c.apply(Json.obj("video_url", ""), true);
+        check(c.videoUrl.isEmpty(), "video: emptied: RallyDash's again");
+    }
+
+    /** 2.9.2: stream, record or both: as the controller says (streams by default), or the camera's own choice. */
+    static void cameraDoes() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("camd").toFile();
+        FakeCam fc = new FakeCam(dir);
+        CamEngine ce = new CamEngine(fc);
+        String auto = "rtsp://veh-1:pw@rally-tracker.co.uk:8554/car/veh-1";
+        ce.setFeed(Json.obj("queue", 0, "video_url", auto), 100, "http://x");
+        ce.tick(100.5);
+        check(fc.has("stream " + auto) && !fc.calls.stream().anyMatch(x -> x.startsWith("record cam-")), "does: streams, doesn't record, by default: " + fc.calls);
+        fc.calls.clear();
+        ce.setFeed(Json.obj("queue", 0, "video_url", auto, "camera_does", "record"), 101, "http://x");
+        ce.tick(101.5);
+        check(fc.calls.contains("stopstream") && fc.calls.stream().anyMatch(x -> x.startsWith("record cam-"))
+                && "recording".equals(ce.status().get("state")), "does: the controller says record only: " + fc.calls);
+        fc.calls.clear();
+        ce.setFeed(Json.obj("queue", 0, "video_url", auto, "camera_does", "both"), 102, "http://x");
+        ce.tick(102.5);
+        check(fc.has("stream " + auto) && !fc.calls.contains("stoprecord"), "does: both: " + fc.calls);
+        fc.calls.clear();
+        ce.change(Json.obj("does", "stream"));
+        ce.tick(103);
+        check(fc.calls.contains("stoprecord") && "stream".equals(ce.status().get("doing")), "does: the camera's own choice wins: " + fc.calls);
+        // an install from before 2.9.2 (recording on): now does what the controller says
+        java.nio.file.Files.write(new File(dir, "camera.json").toPath(), "{\"record\":true,\"url\":\"\"}".getBytes());
+        CamEngine old = new CamEngine(new FakeCam(dir));
+        check("controller".equals(((Map<?, ?>) old.status().get("settings")).get("does")), "does: an older install follows the controller");
+        Config c = new Config();
+        c.apply(Json.obj("camera_does", "both"), true);
+        check(c.cameraDoes.equals("both") && "both".equals(c.toMap(false).get("camera_does")), "does: set on the controller");
+        boolean bad = false;
+        try { c.apply(Json.obj("camera_does", "film"), true); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "does: only stream, record or both");
+        c.apply(Json.obj("camera_does", "off"), true);
+        check(c.cameraDoes.equals("off"), "does: off (the screens' buttons, both off)");
+        File d2 = java.nio.file.Files.createTempDirectory("camoff").toFile();
+        FakeCam f2 = new FakeCam(d2);
+        CamEngine e2 = new CamEngine(f2);
+        e2.setFeed(Json.obj("queue", 0, "video_url", "rtsp://a:b@h:8554/car/x", "camera_does", "off"), 200, "http://x");
+        e2.tick(200.5);
+        check(!f2.calls.stream().anyMatch(x -> x.startsWith("stream ") || x.startsWith("record cam-")) && "off".equals(e2.status().get("state")),
+                "does: off: neither streams nor records: " + f2.calls + " " + e2.status().get("state"));
+    }
+
+    /** 2.10.0: two cameras per car: each camera phone says which it is; the controller keeps camera 2's settings. */
+    static void twoCameras() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("cam2").toFile();
+        CamEngine ce = new CamEngine(new FakeCam(dir));
+        check(Integer.valueOf(1).equals(ce.brief().get("slot")), "two cameras: camera 1 unless set");
+        ce.change(Json.obj("slot", "2"));
+        check(Integer.valueOf(2).equals(ce.brief().get("slot")) && Integer.valueOf(2).equals(new CamEngine(new FakeCam(dir)).brief().get("slot")),
+                "two cameras: set to camera 2 (kept)");
+        boolean bad = false;
+        try { ce.change(Json.obj("slot", 3)); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "two cameras: no camera 3");
+        Config c = new Config();
+        c.apply(Json.obj("video_url_2", "srt://h:8890?streamid=publish:x:u:secret", "camera_does_2", "record"), true);
+        check(c.videoUrl2.startsWith("srt://") && c.cameraDoes2.equals("record") && c.videoUrl.isEmpty() && c.cameraDoes.equals("stream")
+                && !String.valueOf(c.toMap(false).get("video_url_2")).contains("secret"), "two cameras: camera 2's own settings on the controller");
+    }
+
+    /** 2.12.0: the camera phone asks the controller for a newer RallyDash Camera, and fetches it from there. */
+    static void cameraUpdate() throws Exception {
+        final String[] ver = {"9.9.9"};
+        final boolean[] ready = {true};
+        final byte[] apk = new byte[300000];
+        for (int i = 0; i < apk.length; i++) apk[i] = (byte) i;
+        com.sun.net.httpserver.HttpServer hs = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        hs.createContext("/api/apps", x -> {
+            byte[] b = Json.write(Json.obj("apps", java.util.Arrays.asList(
+                    Json.obj("app", "dash", "version", "99.0.0", "ready", true),
+                    Json.obj("app", "camera", "name", "RallyDash Camera", "version", ver[0], "ready", ready[0])))).getBytes("UTF-8");
+            x.sendResponseHeaders(200, b.length);
+            x.getResponseBody().write(b);
+            x.close();
+        });
+        hs.createContext("/apps/camera.apk", x -> { x.sendResponseHeaders(200, apk.length); x.getResponseBody().write(apk); x.close(); });
+        hs.start();
+        try {
+            String base = "http://127.0.0.1:" + hs.getAddress().getPort();
+            File dir = java.nio.file.Files.createTempDirectory("camu").toFile();
+            FakeCam fc = new FakeCam(dir);
+            fc.base = base;
+            CamEngine ce = new CamEngine(fc);
+            ce.checkUpdate(base);
+            check(ce.update() != null && "9.9.9".equals(ce.update().get("version")) && fc.offers == 1 && fc.offered != null
+                    && ce.status().get("update") != null, "update: a newer camera app on the controller is offered");
+            ce.checkUpdate(base);
+            check(fc.offers == 1, "update: offered once, not every check");
+            File f = ce.downloadUpdate(new File(dir, "apks"));
+            check(f.length() == apk.length && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(f.toPath()), apk), "update: fetched whole from the controller");
+            ver[0] = CamEngine.VERSION;
+            ce.checkUpdate(base);
+            check(ce.update() == null && fc.offers == 2 && fc.offered == null, "update: the same version: nothing offered (the notice goes)");
+            ver[0] = "9.9.9"; ready[0] = false;
+            ce.checkUpdate(base);
+            check(ce.update() == null, "update: not until the controller has the file");
+            ce.checkUpdate("http://127.0.0.1:1");
+            check(ce.update() == null, "update: controller not answering: nothing changes");
+        } finally {
+            hs.stop(0);
+        }
+    }
+
+    /** 2.13.0: the Terratrip-style tools: max speed, stopwatch, countdown, regularity, performance timers, two calibrations. */
+    @SuppressWarnings("unchecked")
+    static void tripTools() throws IOException {
+        final double[] w = {1797399960.0};
+        Trip.Clock clock = new Trip.Clock("Europe/London", () -> w[0]);
+        File tmp = File.createTempFile("tools", ".json");
+        tmp.delete();
+        Trip trip = new Trip(new Config(), tmp, clock);
+        java.util.function.Function<String, Map<String, Object>> tool = k -> (Map<String, Object>) ((Map<String, Object>) trip.snapshot().get("tools")).get(k);
+        java.util.function.Supplier<Object> maxKmh = () -> ((Map<String, Object>) trip.snapshot().get("tools")).get("max_kmh");
+        double[] lat = {52.6};
+        // drive: speeds (m/s) one a second, moving north at that speed
+        java.util.function.Consumer<double[]> drive = sp -> {
+            for (double v : sp) {
+                w[0] += 1;
+                lat[0] += v / 111195.0;
+                trip.feed(new Fix((long) (w[0] * 1000), lat[0], 1.3, v, null, null, 9, 0.9));
+            }
+        };
+        // --- stopwatch: stop freezes the time of day
+        trip.command(Json.obj("cmd", "sw_start"));
+        w[0] += 12.3;
+        trip.command(Json.obj("cmd", "sw"));
+        Map<String, Object> sw = tool.apply("sw");
+        check("stopped".equals(sw.get("state")) && Math.abs(((Number) sw.get("s")).doubleValue() - 12.3) < 0.01
+                && String.valueOf(sw.get("stopped_local")).matches("\\d\\d:\\d\\d:\\d\\d\\.\\d"), "stopwatch: stops with the time of day frozen: " + sw);
+        w[0] += 5;
+        trip.command(Json.obj("cmd", "sw"));
+        w[0] += 2;
+        check(Math.abs(((Number) tool.apply("sw").get("s")).doubleValue() - 14.3) < 0.01, "stopwatch: carries on from where it stopped");
+        trip.command(Json.obj("cmd", "sw_reset"));
+        // --- countdown
+        trip.command(Json.obj("cmd", "cd_set", "s", 90));
+        trip.command(Json.obj("cmd", "cd_start"));
+        w[0] += 30;
+        trip.command(Json.obj("cmd", "cd"));            // pause
+        w[0] += 100;
+        check(Math.abs(((Number) tool.apply("cd").get("left_s")).doubleValue() - 60) < 0.01, "countdown: paused at 60 s left");
+        trip.command(Json.obj("cmd", "cd"));
+        w[0] += 61;
+        Map<String, Object> cd = tool.apply("cd");
+        check(((Number) cd.get("left_s")).doubleValue() == 0 && Boolean.TRUE.equals(cd.get("done")), "countdown: reaches zero: " + cd);
+        // --- two calibrations: the second from here on, what's done stays
+        drive.accept(new double[]{0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10});
+        double before = trip.total();
+        trip.command(Json.obj("cmd", "cal_select", "n", 2));
+        trip.command(Json.obj("cmd", "set_cal", "factor", 1.1));
+        check(Math.abs(trip.total() - before) < 0.01, "calibration 2: the distance so far unchanged");
+        drive.accept(new double[]{10, 10, 10, 10, 10});
+        check(Math.abs(trip.total() - before - 55) < 1, "calibration 2: 10 % more from here: " + (trip.total() - before));
+        trip.command(Json.obj("cmd", "cal_select", "n", 1));
+        check(((Number) trip.snapshot().get("cal")).doubleValue() == 1.0 && ((Number) trip.snapshot().get("cal_n")).intValue() == 1
+                && ((List<Object>) trip.snapshot().get("cals")).get(1).equals(1.1), "calibration 1 back; 2 kept");
+        // --- max speed since the zero
+        check(Math.abs(((Number) maxKmh.get()).doubleValue() - 36) < 0.1, "max speed");
+        trip.command(Json.obj("cmd", "zero"));
+        check(maxKmh.get() == null, "max speed: from the zero");
+        // --- regularity: 36 km/h target (10 m/s); driving at 9 m/s gets later, 1 s per 10 s
+        trip.command(Json.obj("cmd", "reg_speed", "kmh", 36));
+        trip.command(Json.obj("cmd", "reg_start"));
+        drive.accept(new double[]{9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9});
+        Map<String, Object> reg = tool.apply("reg");
+        double err = ((Number) reg.get("err_s")).doubleValue();
+        check(err > 1.5 && err < 2.5 && ((Number) reg.get("light")).intValue() == 1, "regularity: 2 s late, first yellow (slow side): " + reg);
+        // change of speed on the way: 30 km/h from here, driven at 30: the lateness stays
+        trip.command(Json.obj("cmd", "reg_speed", "kmh", 30));
+        drive.accept(new double[]{25 / 3.0, 25 / 3.0, 25 / 3.0, 25 / 3.0, 25 / 3.0, 25 / 3.0, 25 / 3.0, 25 / 3.0, 25 / 3.0, 25 / 3.0});
+        double err2 = ((Number) tool.apply("reg").get("err_s")).doubleValue();
+        check(Math.abs(err2 - err) < 0.6, "regularity: a new speed on the fly: " + err + " then " + err2);
+        drive.accept(new double[]{20, 20, 20, 20, 20});   // much too fast: early, red on the fast side
+        check(((Number) tool.apply("reg").get("light")).intValue() < 0, "regularity: early shows on the fast side: " + tool.apply("reg"));
+        trip.command(Json.obj("cmd", "reg_stop"));
+        check("stopped".equals(tool.apply("reg").get("state")) && tool.apply("reg").get("err_s") != null, "regularity: stopped, last error kept");
+        // regularity with the stage timer
+        trip.command(Json.obj("cmd", "reg_reset"));
+        trip.command(Json.obj("cmd", "reg_with_stage", "on", true));
+        trip.command(Json.obj("cmd", "stage_start"));
+        check("running".equals(tool.apply("reg").get("state")), "regularity: starts with the stage timer");
+        trip.command(Json.obj("cmd", "stage_stop"));
+        // --- performance timers (km/h): stop, then 0-60 in about 5 s, 0-100 in about 10 s, brake to a stop
+        trip.command(Json.obj("cmd", "units", "units", "km"));
+        trip.command(Json.obj("cmd", "perf_on", "on", true));
+        trip.command(Json.obj("cmd", "perf_custom", "speed", 30));
+        drive.accept(new double[]{0, 0, 0});
+        double[] run = new double[18];
+        for (int i = 0; i < 11; i++) run[i] = i * 100 / 3.6 / 10;      // 10 km/h a second: 100 km/h at 10 s
+        for (int i = 0; i < 7; i++) run[11 + i] = Math.max(0, (100 - (i + 1) * 20) / 3.6);   // 20 km/h a second down: 0 at 5 s
+        drive.accept(run);
+        drive.accept(new double[]{0, 0});
+        Map<String, Object> perf = tool.apply("perf");
+        List<Object> runs = (List<Object>) perf.get("runs");
+        Map<String, Object> r = runs.isEmpty() ? Json.obj() : (Map<String, Object>) runs.get(runs.size() - 1);
+        check(runs.size() == 1 && Math.abs(((Number) r.get("t0")).doubleValue() - 6) < 0.2 && Math.abs(((Number) r.get("t1")).doubleValue() - 10) < 0.2
+                && Math.abs(((Number) r.get("t2")).doubleValue() - 3) < 0.2, "performance: 0-60 6 s, 0-100 10 s, 0-30 3 s: " + r);
+        check(r.get("decel") != null && Math.abs(((Number) r.get("decel")).doubleValue() - 5) < 0.3 && "100".equals(r.get("decel_from")),
+                "performance: braking 100-0 in 5 s: " + r);
+        // a false start (back to a stop before 30) records nothing
+        drive.accept(new double[]{2, 4, 0, 0});
+        check(((List<Object>) tool.apply("perf").get("runs")).size() == 1, "performance: a false start not recorded");
+        for (int k = 0; k < 9; k++) drive.accept(new double[]{0, 5, 10, 15, 20, 10, 0});
+        check(((List<Object>) tool.apply("perf").get("runs")).size() == 8, "performance: the last 8 kept");
+        // --- all kept
+        trip.save();
+        Trip again = new Trip(new Config(), tmp, clock);
+        Map<String, Object> t2 = (Map<String, Object>) again.snapshot().get("tools");
+        check(((List<Object>) ((Map<String, Object>) t2.get("perf")).get("runs")).size() == 8 && ((Number) ((Map<String, Object>) t2.get("reg")).get("kmh")).intValue() == 30
+                && ((List<Object>) again.snapshot().get("cals")).get(1).equals(1.1), "tools kept between runs");
+        boolean bad = false;
+        try { trip.command(Json.obj("cmd", "reg_speed", "kmh", 0)); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "regularity: a target of 0 refused");
+    }
+
+    /** A made-up road: pieces of (length m, radius m: + left, − right, 0 straight), driven at v m/s, sampled at 10 Hz. */
+    static List<double[]> road(double[][] pieces, double v, double crestAt, double crestG, boolean yaw) {
+        List<double[]> out = new ArrayList<>();
+        double d = 0, course = 0;
+        for (double[] pc : pieces) {
+            double len = pc[0], r = pc[1];
+            double step = v / 10;
+            for (double x = 0; x < len; x += step) {
+                double yawDps = r == 0 ? 0 : Math.toDegrees(v / r);
+                course -= r == 0 ? 0 : Math.toDegrees(step / r);          // course grows turning right
+                course = ((course % 360) + 360) % 360;
+                double vmin = Math.abs(d - crestAt) < step ? crestG : 0.95;
+                out.add(new double[]{d, yaw ? yawDps : Double.NaN, v, course, vmin, 52, 1});
+                d += step;
+            }
+        }
+        return out;
+    }
+
+    /** 2.14.0: pacenotes from the recce. */
+    @SuppressWarnings("unchecked")
+    static void pacenotes() throws IOException {
+        File tmp = File.createTempFile("pacenotes", ".json");
+        tmp.delete();
+        Recce rc = new Recce(tmp);
+        double[][] pieces = {
+                {200, 0},
+                {Math.PI / 2 * 40, 40},            // left, 90°, 40 m radius: a 3
+                {60, 0},
+                {Math.PI * 12, -12},               // right hairpin
+                {6, 0},                            // into
+                {50, -90}, {50, -45},              // right, tightening from 90 m to 45 m: 4 tightens
+                {150, 0},
+                {Math.toRadians(25) * 150, 150},   // a gentle left: 25°, 150 m: a 6
+                {300, 0}};
+        for (boolean useYaw : new boolean[]{true, false}) {
+            List<Map<String, Object>> notes = rc.detect(road(pieces, 12, 900, 0.4, useYaw));
+            String b = Recce.book(notes);
+            String how = useYaw ? "yaw" : "GPS course";
+            List<Map<String, Object>> corners = new ArrayList<>();
+            for (Map<String, Object> n : notes) if ("corner".equals(n.get("type"))) corners.add(n);
+            check(corners.size() == 4, "pacenotes (" + how + "): four corners: " + b);
+            if (corners.size() < 4) continue;
+            check("L".equals(corners.get(0).get("dir")) && "3".equals(corners.get(0).get("grade")), "pacenotes (" + how + "): left 3: " + Recce.call(corners.get(0)));
+            check("R".equals(corners.get(1).get("dir")) && "hairpin".equals(corners.get(1).get("grade")), "pacenotes (" + how + "): right hairpin: " + Recce.call(corners.get(1)));
+            check("into".equals(Recce.link(corners.get(1), corners.get(2))), "pacenotes (" + how + "): hairpin into the next: " + b);
+            check("R".equals(corners.get(2).get("dir")) && ((List<Object>) corners.get(2).get("mods")).contains("tightens"), "pacenotes (" + how + "): right tightens: " + Recce.call(corners.get(2)));
+            check("L".equals(corners.get(3).get("dir")) && "6".equals(corners.get(3).get("grade")), "pacenotes (" + how + "): gentle left 6: " + Recce.call(corners.get(3)));
+            String gap = Recce.link(corners.get(0), corners.get(1));
+            check(gap.equals("50") || gap.equals("60") || gap.equals("70"), "pacenotes (" + how + "): about 60 m between: " + gap);
+            check(((Map<String, Object>) corners.get(0).get("raw")).get("min_r") != null, "pacenotes: the measurements kept");
+            if (useYaw) check(notes.stream().anyMatch(n -> "jump".equals(n.get("type")) || "crest".equals(n.get("type"))), "pacenotes: the crest where it went light: " + b);
+        }
+        // the commands: record (not with the stage timer), stop drafts, edit, re-grade, kept
+        boolean bad = false;
+        try { rc.command(Json.obj("cmd", "record", "stage", "SS1"), 0, true); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "pacenotes: no recording with the stage timer running (recce only)");
+        rc.command(Json.obj("cmd", "record", "stage", "SS1"), 5000, false);
+        for (double[] sm : road(pieces, 12, -1, 1, true)) rc.sample(5000 + sm[0], sm[1], sm[2], sm[3], sm[4], sm[5], sm[6]);
+        String msg = rc.command(Json.obj("cmd", "stop"), 0, false);
+        Map<String, Object> st = (Map<String, Object>) ((List<Object>) rc.all().get("stages")).get(0);
+        List<Map<String, Object>> notes = (List<Map<String, Object>>) st.get("notes");
+        check("SS1".equals(st.get("name")) && notes.size() >= 4 && msg.contains("notes drafted"), "pacenotes: a recce run drafts the stage's notes: " + msg);
+        Map<String, Object> first = new java.util.LinkedHashMap<>(notes.get(0));
+        first.put("grade", "2");
+        first.put("mods", Arrays.asList("don't cut", "nonsense"));
+        List<Object> edited = new ArrayList<>(notes);
+        edited.set(0, first);
+        edited.add(Json.obj("type", "note", "at_m", 120, "text", "Over bridge"));
+        rc.command(Json.obj("cmd", "save", "stage", "SS1", "notes", edited), 0, false);
+        Recce again = new Recce(tmp);
+        Map<String, Object> st2 = (Map<String, Object>) ((List<Object>) again.all().get("stages")).get(0);
+        List<Map<String, Object>> n2 = (List<Map<String, Object>>) st2.get("notes");
+        check(Boolean.TRUE.equals(st2.get("edited")) && n2.stream().anyMatch(n -> "Over bridge".equals(n.get("text")))
+                && n2.stream().anyMatch(n -> "2".equals(n.get("grade")) && ((List<Object>) n.get("mods")).equals(Arrays.asList("don't cut"))),
+                "pacenotes: edits kept (unknown words dropped)");
+        bad = false;
+        try { again.command(Json.obj("cmd", "record", "stage", "SS1"), 0, false); } catch (IllegalArgumentException e) { bad = e.getMessage().contains("edited"); }
+        check(bad, "pacenotes: recording over edited notes asks first");
+        again.command(Json.obj("cmd", "radii", "radii", Arrays.asList(10, 20, 30, 45, 70, 120)), 0, false);
+        again.command(Json.obj("cmd", "regrade", "stage", "SS1"), 0, false);
+        List<Map<String, Object>> n3 = (List<Map<String, Object>>) ((Map<String, Object>) ((List<Object>) again.all().get("stages")).get(0)).get("notes");
+        check(n3.stream().anyMatch(n -> "L".equals(n.get("dir")) && "4".equals(n.get("grade"))), "pacenotes: re-graded on a new scale (40 m: a 4 now): " + Recce.book(n3));
+        // check pass: the distance follows from where it starts
+        again.command(Json.obj("cmd", "check", "stage", "SS1"), 10000, false);
+        again.sample(10250, 0.0, 10, 0.0, 1.0, 52, 1);
+        check(((Number) again.brief().get("d_m")).doubleValue() == 250 && "check".equals(again.brief().get("state")), "pacenotes: the check pass follows the distance");
+        bad = false;
+        try { again.command(Json.obj("cmd", "save", "stage", "SS1", "notes", Arrays.asList(Json.obj("type", "corner", "dir", "X"))), 0, false); } catch (IllegalArgumentException e) { bad = true; }
+        check(bad, "pacenotes: a bad note refused");
+    }
+}

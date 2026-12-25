@@ -1,0 +1,1 @@
+package android.widget; public abstract class AdapterView<T> extends android.view.ViewGroup { public AdapterView(android.content.Context c){super(c);} public interface OnItemClickListener { void onItemClick(AdapterView<?> p, android.view.View v, int pos, long id); } public void setOnItemClickListener(OnItemClickListener l){} }

@@ -1,0 +1,1 @@
+package com.pedro.encoder.input.sources; public final class OrientationConfig { public OrientationConfig(Integer o, Boolean p, OrientationForced f){} }

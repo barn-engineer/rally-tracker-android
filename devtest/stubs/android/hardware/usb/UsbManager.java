@@ -1,0 +1,1 @@
+package android.hardware.usb; public class UsbManager { public boolean hasPermission(UsbDevice d){return false;} public void requestPermission(UsbDevice d, android.app.PendingIntent p){} public UsbDeviceConnection openDevice(UsbDevice d){return null;} }

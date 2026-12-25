@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RallyDash controller</title>
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909; --bad: #FF5A4E; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 500 20px/1.35 "Barlow Condensed", "Arial Narrow", sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 16px 18px 40px; }
+h1 { font-size: 32px; font-weight: 600; margin: 0; }
+h2 { font-size: 20px; font-weight: 600; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+p { margin: 6px 0; }
+.muted { color: var(--muted); }
+.bad { color: var(--bad); font-weight: 600; }
+.good { color: #6BE07E; font-weight: 600; }
+header .hlink { margin-left: auto; color: var(--ink); font-weight: 600; }
+header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; border-bottom: 2px solid var(--rule); padding-bottom: 8px; margin-bottom: 14px; }
+.card { background: var(--surface); border-left: 3px solid var(--rule); padding: 12px 16px; margin-bottom: 12px; }
+.card.hot { border-left-color: var(--ink); }
+ol { margin: 8px 0 0; padding-left: 1.3em; }
+ol li { margin: 8px 0; }
+.addr { font-size: clamp(24px, 4.2vw, 38px); font-weight: 600; overflow-wrap: anywhere; }
+.lights { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.light { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.light i { width: 18px; height: 18px; border-radius: 50%; background: var(--rule); border: 2px solid var(--muted); }
+.light.on i { background: var(--ink); border-color: var(--ink); }
+.light.off i { background: var(--bad); border-color: var(--bad); }
+.light.warn i { background: #ffcf66; border-color: #ffcf66; }
+.svc { margin: 6px 0; }
+button { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 2px solid var(--rule); min-height: 56px; padding: 6px 18px; cursor: pointer; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 18px; margin-top: 12px; }
+input { font: inherit; font-size: 32px; letter-spacing: .2em; color: var(--ink); background: var(--panel); border: 2px solid var(--rule); padding: 6px 12px; min-height: 60px; max-width: 360px; }
+#appsQr { display: block; margin: 12px 0 8px; background: #fff; padding: 8px; border-radius: 10px; image-rendering: pixelated; }
+#appsQr[hidden] { display: none; }
+.qrs { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 6px 0; }
+.qrs figure { margin: 0; max-width: 240px; }
+.qrs img { display: block; background: #fff; padding: 8px; border-radius: 10px; image-rendering: pixelated; margin: 6px 0; }
+.qrs figcaption { font-size: 18px; }
+.qrs [hidden] { display: none; }
+.code { font-size: clamp(40px, 9vw, 72px); font-weight: 600; letter-spacing: .06em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.recovery { font-size: clamp(34px, 7vw, 60px); font-weight: 600; letter-spacing: .08em; margin: 10px 0; }
+label.check { flex-direction: row; align-items: center; gap: 12px; color: var(--ink); font-size: 20px; }
+label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title">RallyDash controller</h1><span class="muted" id="ver"></span>
+    <a class="hlink" href="/apps" id="toApps">Apps and updates</a></header>
+
+  <!-- registering this phone as the car (2.7.5): from the account site's set-up link, which opens the app with the
+       code (rallydash://register?code=...), or the code typed in here -->
+  <section id="reg" hidden>
+    <div class="card hot">
+      <h2 id="regHead">Register this phone as your car</h2>
+      <p class="muted" id="regHelp">Go back to the set-up page in your browser and tap <b>Register this phone</b>, or enter the
+        registration code shown there (and on your RallyDash account: My cars › <b>Set up the controller</b>), like ABCD-EFGH-JKMN.</p>
+      <p class="good" id="regFound" hidden>Found the registration code from your set-up page. Tap <b>Register</b>.</p>
+      <form id="regForm" autocomplete="off">
+        <label>Registration code <input id="regCode" maxlength="14" placeholder="ABCD-EFGH-JKMN" autocapitalize="characters" spellcheck="false"></label>
+        <div class="row"><button class="primary" id="regGo">Register</button><button type="button" id="regReplace" hidden>Yes, make it this car</button></div>
+      </form>
+      <p id="regMsg"></p>
+    </div>
+  </section>
+
+  <!-- sending the car's location (2.8.1): off when installed -->
+  <section id="loc" hidden>
+    <div class="card">
+      <h2>Car's location</h2>
+      <p id="locText"></p>
+      <div class="row"><button class="primary" id="locGo"></button></div>
+    </div>
+  </section>
+
+  <!-- registered, not set up yet (2.7.9): the apps go onto the tablets from here, then a tablet sets the controller up -->
+  <section id="first" hidden>
+    <div class="card hot">
+      <h2>Next: the tablets and camera phone</h2>
+      <ol>
+        <li>Connect each tablet, and the camera phone, to the car's Wi-Fi (or this phone's hotspot)<span id="wifiFirst"></span>.
+          <img id="wifiQr1" alt="QR code that joins the car's Wi-Fi" width="180" height="180" hidden></li>
+        <li>On each one, open the web browser and go to this address, or scan the code with its camera:
+          <div class="addr" id="appsAddr">…</div>
+          <img id="appsQr" alt="QR code of the apps address" width="180" height="180" hidden>
+          <span class="muted">The browser warns that the connection isn't private (this controller makes its own certificate):
+            continue. Then install the apps it lists for this car: RallyDash Dash, Trip, Camera.</span>
+          <span class="muted" id="appsWait" hidden><br>The car's apps are still arriving from RallyDash: give it a minute.</span></li>
+        <li>Open <b>RallyDash Dash</b> or <b>RallyDash Trip</b> on a tablet: it finds this controller and joins by itself
+          <span id="joinFirst"></span>. Then choose the admin PIN on it and tap <b>Set it up</b>. The rest of the setup is on the tablet.
+          <span class="muted"><br>If it asks for the setup code instead: <span class="code" id="setupcode">…</span></span></li>
+      </ol>
+      <p class="muted">Or set it up from a laptop's browser instead: open <span id="addr1">…</span> and enter the setup code.</p>
+    </div>
+  </section>
+
+  <!-- after: the address, lights, pairing requests -->
+  <section id="main" hidden>
+    <div class="card hot" id="pending" hidden></div>
+    <div class="card">
+      <h2>Set up and manage from the dash or trip tablet</h2>
+      <p class="muted">Its menu (hold the dashboard, or the trip meter's SET › This tablet) has the settings and the setup. Or, in a laptop's browser on the car's Wi-Fi, open:</p>
+      <div class="addr" id="addr">…</div>
+      <p class="muted" id="next"></p>
+      <p class="muted" id="appsLine"></p>
+    </div>
+  </section>
+
+  <!-- 2.17.0: not on a Wi-Fi network and the hotspot off: nothing can reach this phone -->
+  <section id="hotspot" hidden>
+    <div class="card hot">
+      <h2>Turn on the hotspot</h2>
+      <p>This phone isn't on a Wi-Fi network and its hotspot is off, so the tablets and camera can't reach it.</p>
+      <ol>
+        <li>Tap <b>Open the hotspot settings</b>. Android doesn't let apps switch it on, so it's done there.</li>
+        <li>Set a <b>name</b> and <b>password</b> that won't change, and turn off <i>Turn off hotspot automatically</i>
+          (or <i>Timeout</i>). On a Samsung, also turn on <i>Auto Hotspot</i> if it's offered.</li>
+        <li>Turn the hotspot on, come back here, and put the same name and password under <b>Add a tablet</b>
+          (for its QR code).</li>
+      </ol>
+      <div class="row"><button class="primary" id="hsGo">Open the hotspot settings</button></div>
+      <p class="muted">Most phones don't turn the hotspot back on after a restart: this phone's notification says so, and opens the same page.</p>
+    </div>
+  </section>
+
+  <!-- 2.16.0: adding a tablet: the car's Wi-Fi and the apps as QR codes, and the window in which they join by themselves -->
+  <section id="join" hidden>
+    <div class="card">
+      <h2>Add a tablet</h2>
+      <div class="qrs">
+        <figure id="wifiFig" hidden><figcaption>1. Join the car's Wi-Fi: point the tablet's camera here</figcaption>
+          <img id="wifiQr" alt="QR code that joins the car's Wi-Fi" width="200" height="200"><span class="muted" id="wifiName"></span></figure>
+        <figure id="appsFig" hidden><figcaption><span id="appsStep">2</span>. Get the app: scan, then install RallyDash Dash or Trip</figcaption>
+          <img id="appsQr2" alt="QR code of the apps address" width="200" height="200"></figure>
+      </div>
+      <p><span id="openStep">3</span>. Open the app on the tablet. <span id="joinLine"></span></p>
+      <p class="muted" id="wifiHint"></p>
+      <!-- 2.17.0: the car's Wi-Fi for its QR code, entered here (no PIN: this is the controller itself) -->
+      <div id="wifiForm" hidden>
+        <label>The car's Wi-Fi name (the hotspot's, or the router's) <input id="wfName" maxlength="32" autocomplete="off" spellcheck="false" style="letter-spacing:0;font-size:24px"></label>
+        <label>Its password <input id="wfPass" type="password" maxlength="63" autocomplete="off" style="letter-spacing:0;font-size:24px"></label>
+        <div class="row"><button id="wfSave">Save, and show its QR code</button><span class="muted" id="wfMsg"></span></div>
+      </div>
+      <div class="row"><button id="joinGo">Add tablets for 15 minutes</button></div>
+    </div>
+  </section>
+
+  <!-- this phone's own update, kept by the controller (from RallyDash) -->
+  <section id="update" hidden>
+    <div class="card hot">
+      <h2>Update for this phone</h2>
+      <p id="updText"></p>
+      <div class="row"><button id="updGo">Install it</button></div>
+      <p class="muted">Android asks to confirm. RallyDash restarts with the new version, keeping its settings.</p>
+    </div>
+  </section>
+
+  <section id="status" hidden>
+    <div class="card">
+      <h2>Status</h2>
+      <div class="lights" id="lights"></div>
+      <p class="muted" id="runline"></p>
+      <div class="row"><button id="endrun">End the run</button></div>
+      <p class="muted" id="remoteLine"></p>
+      <p class="muted" id="key"></p>
+    </div>
+    <div class="card" id="svcCard" hidden>
+      <h2>Services</h2>
+      <div id="svcList"></div>
+      <p class="muted" id="svcNote"></p>
+    </div>
+  </section>
+
+</main>
+<script src="/qrcode.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let H = null;
+
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const j = await r.json().catch(() => ({}));
+    return Object.assign({ ok: r.ok }, j);
+  } catch (_) { return { ok: false, message: 'No answer' }; }
+}
+
+$('updGo') && ($('updGo').onclick = () => { if (window.RallyDashController) window.RallyDashController.install('controller'); });
+
+// ---- registering: the code from the set-up link (the app opens this page with #register=CODE) or typed in
+let REG_CODE = null, REG_BUSY = false, REG_DONE = false, REG_FROM_CLIP = false;
+(function fromLink() {
+  const m = /^#register=([A-Za-z0-9-]{12,14})$/.exec(location.hash);
+  if (m) { REG_CODE = m[1].toUpperCase(); history.replaceState(null, '', location.pathname); }
+  takeCode();
+})();
+/** The app hands over a code from the set-up link (rallydash://register?code=...): once. */
+function takeCode() {
+  try { const c = window.RallyDashController && window.RallyDashController.takeCode && window.RallyDashController.takeCode();
+    if (c) REG_CODE = String(c).toUpperCase(); } catch (_) { /* not in the app */ }
+}
+async function register(code, replace) {
+  if (REG_BUSY) return;
+  REG_BUSY = true;
+  $('regGo').disabled = true; $('regReplace').hidden = true;
+  $('regMsg').className = ''; $('regMsg').textContent = 'Registering\u2026 (this phone needs internet)';
+  const r = await post('/api/register', { code, replace: !!replace });
+  REG_BUSY = false; $('regGo').disabled = false;
+  if (r.ok) {
+    REG_DONE = true; REG_CODE = null; $('regCode').value = ''; $('regFound').hidden = true;
+    if (REG_FROM_CLIP) { try { window.RallyDashController.clearClip(); } catch (_) { /* not in the app */ } }
+    $('regMsg').className = ''; $('regMsg').textContent = r.message || 'Registered.';
+    load();
+    return;
+  }
+  $('regMsg').className = 'bad'; $('regMsg').textContent = r.message || 'It didn\u2019t register';
+  if (r.replace) { $('regReplace').hidden = false; $('regReplace').onclick = () => register(code, true); }
+}
+$('regForm').onsubmit = e => { e.preventDefault(); register($('regCode').value.trim().toUpperCase(), false); };
+
+async function load() {
+  try { H = await (await fetch('/api/home', { cache: 'no-store' })).json(); } catch (_) { setTimeout(load, 1500); return; }
+  render();
+  setTimeout(load, 2000);
+}
+
+function render() {
+  const h = H;
+  $('ver').textContent = 'version ' + h.version;
+  $('title').textContent = h.vehicle ? h.vehicle + ' · controller' : 'RallyDash controller';
+  const addr = h.address || 'Not on a Wi-Fi network yet';
+  // registering: shown until registered, or when a set-up link brought a code (then it registers straight away)
+  $('reg').hidden = h.registered && !REG_CODE && !$('regReplace').offsetParent && !REG_DONE;
+  if (REG_DONE && h.registered) {
+    $('regHead').textContent = 'Registered';
+    $('regMsg').className = ''; $('regMsg').textContent = 'This phone is now ' + (h.vehicle || 'your car') + '\u2019s controller.';
+  }
+  $('regForm').hidden = REG_DONE;
+  $('regHelp').hidden = REG_DONE;
+  if (!REG_CODE) takeCode();
+  // just installed from the set-up page: its Download button copied the code; fill it in (the person taps Register)
+  if (!h.registered && !REG_CODE && !REG_DONE && !$('regCode').value) {
+    try {
+      const c = window.RallyDashController && window.RallyDashController.clipCode && window.RallyDashController.clipCode();
+      if (c) { $('regCode').value = c; REG_FROM_CLIP = true; $('regFound').hidden = false; }
+    } catch (_) { /* not in the app */ }
+  }
+  if (REG_CODE && !REG_BUSY) { const c = REG_CODE; REG_CODE = null; $('regCode').value = c; register(c, false); }
+  // the car's location: off when installed, on here (or in Settings, or from the account site)
+  $('loc').hidden = !h.registered;
+  $('locText').textContent = h.send_location
+    ? (h.tracking_paid ? 'Being sent to the Rally Tracker.' : 'Switched on, but this car hasn\u2019t got the Tracking service, so nothing is sent.')
+    : 'Not being sent. Turn it on to show this car on the Rally Tracker' + (h.tracking_paid ? '.' : ' (it also needs the Tracking service).');
+  $('locGo').textContent = h.send_location ? 'Stop sending the location' : 'Send the location';
+  $('locGo').className = h.send_location ? '' : 'primary';
+  $('locGo').onclick = async () => {
+    if (h.send_location && !confirm('Stop sending the car\u2019s location? The Rally Tracker stops showing it until it\u2019s turned on again.')) return;
+    await post('/api/settings', { send_location: !h.send_location });
+    load();
+  };
+
+  // the tablets come after registering (the car's apps come with it): until then, only the Register box
+  $('first').hidden = h.pin_set || !h.registered;
+  const appsUrl = h.address ? h.address.replace(/\/$/, '') + '/apps' : null;
+  $('appsAddr').textContent = appsUrl || 'Not on a Wi-Fi network yet: connect this phone to the car\u2019s Wi-Fi, or turn on its hotspot';
+  if (appsUrl && $('appsQr').dataset.url !== appsUrl && window.qrcode) {
+    const q = qrcode(0, 'M'); q.addData(appsUrl); q.make();
+    $('appsQr').src = q.createDataURL(5, 2); $('appsQr').dataset.url = appsUrl;
+  }
+  $('appsQr').hidden = !appsUrl || !window.qrcode;
+  // 2.16.0: the car's Wi-Fi and the apps as QR codes; the add-tablets window
+  qr('wifiQr1', h.wifi_qr); qr('wifiQr', h.wifi_qr); qr('appsQr2', appsUrl);
+  $('wifiFirst').textContent = h.wifi_qr ? ': scan this with its camera' : '';
+  $('wifiFig').hidden = !h.wifi_qr || !window.qrcode;
+  $('wifiName').textContent = h.wifi_ssid ? h.wifi_ssid : '';
+  $('appsFig').hidden = !appsUrl || !window.qrcode;
+  // the steps' numbers follow the QR codes that are shown
+  const shownW = !$('wifiFig').hidden, shownA = !$('appsFig').hidden;
+  $('appsStep').textContent = shownW ? '2' : '1';
+  $('openStep').textContent = String(1 + (shownW ? 1 : 0) + (shownA ? 1 : 0));
+  $('wifiHint').textContent = h.wifi_qr ? '' : 'Connect the tablet to the car\u2019s Wi-Fi first. To show a QR code here that joins it, enter the network\u2019s name and password:';
+  $('wifiForm').hidden = !!h.wifi_qr;
+  // 2.17.0: the hotspot
+  $('hotspot').hidden = !h.hotspot_needed;
+  $('hsGo').hidden = !(window.RallyDashController && window.RallyDashController.openHotspot);
+  const left = h.join_left_s || 0, mmss = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  const joinText = !h.auto_join ? 'Tablets joining by themselves is switched off (Settings \u203a Pairing): pair them with the admin PIN.'
+    : left > 0 ? 'It joins by itself and becomes this car\u2019s screen (for the next ' + mmss + ').'
+    : 'Tap Add tablets first: then it joins by itself and becomes this car\u2019s screen.';
+  $('joinLine').textContent = joinText;
+  $('joinFirst').textContent = h.auto_join && left > 0 ? '(for the next ' + mmss + ')' : '(tap Add tablets below first)';
+  $('join').hidden = !h.registered;
+  $('joinGo').hidden = !h.auto_join;
+  $('joinGo').textContent = left > 0 ? 'Add tablets: 15 more minutes' : 'Add tablets for 15 minutes';
+  $('appsWait').hidden = !!(h.apps_ready);
+  $('main').hidden = !h.pin_set;
+  $('status').hidden = false;
+  $('addr1').textContent = $('addr').textContent = addr;
+  $('setupcode').textContent = h.setup_code ? h.setup_code.replace(/(\d{3})(\d{3})/, '$1 $2') : '…';
+  $('next').textContent = (h.setup_done ? '' : 'Next: finish setting up this car from the dash or trip tablet (menu › Set up the controller). ')
+    + 'Your browser warns the first time (this controller makes its own certificate): continue, then enter the admin PIN. '
+    + h.paired + ' device' + (h.paired === 1 ? '' : 's') + ' paired.';
+  $('key').textContent = h.key ? 'This controller\u2019s key: ' + h.key : '';
+  // managed from the RallyDash account site (2.8.0)
+  const rm = h.remote || {};
+  $('remoteLine').textContent = !h.registered ? '' : rm.online
+    ? 'Your RallyDash account can manage this controller (My cars \u203a Manage)' + (rm.last_ms && Date.now() - rm.last_ms < 600000 ? ': in use just now.' : '.')
+    : 'Not connected to RallyDash: it can\u2019t be managed from your account until it is.';
+  $('update').hidden = !h.update || !window.RallyDashController;
+  if (h.update) $('updText').textContent = 'RallyDash Controller ' + h.update + ' is here (this is ' + h.version + ').';
+  $('appsLine').textContent = h.address ? 'Apps for the car\u2019s tablets and camera: ' + h.address.replace(/\/$/, '') + '/apps' : '';
+  // the lights
+  const ind = h.ind || {}, L = [['ECU', ind.ecu], ['GPS', ind.gps], ['Online', ind.aws], ['Wi-Fi', ind.wifi], ['Camera', ind.cam]];
+  // 2.17.0: the hotspot's light, when this phone isn't on a Wi-Fi network (so the hotspot is the car's Wi-Fi)
+  if (h.net && 'hotspot' in h.net && !h.net.wifi) L.push(['Hotspot', h.net.hotspot]);
+  const html = L.filter(x => x[1] !== null && x[1] !== undefined)
+    .map(x => '<span class="light ' + (x[1] ? 'on' : 'off') + '"><i></i>' + x[0] + '</span>').join('');
+  if ($('lights').innerHTML !== html) $('lights').innerHTML = html;
+  // the car's services (from its RallyDash account)
+  const sv = h.services;
+  $('svcCard').hidden = !(sv && sv.managed);
+  if (sv && sv.managed) {
+    const cls = { on: 'on', grace: 'warn', stopping: 'warn', off: 'off' };
+    const rows = Object.values(sv.services).map(x => '<div class="svc"><span class="light ' + (cls[x.state] || 'off') + '"><i></i>'
+      + x.name + '</span> <span class="muted">' + x.message.replace(/</g, '&lt;') + '</span></div>').join('');
+    if ($('svcList').innerHTML !== rows) $('svcList').innerHTML = rows;
+    $('svcNote').textContent = (sv.checked_ms ? 'Checked with the RallyDash account ' + new Date(sv.checked_ms).toLocaleString('en-GB',
+      { dateStyle: 'medium', timeStyle: 'short' }) : 'Not checked with the RallyDash account yet') + '. Change them on the account site (Services).';
+  }
+  const run = (h.run || {}).run;
+  $('runline').textContent = run ? 'Logging: run ' + run : 'Not logging (no run)';
+  // devices asking to pair (with the code they show)
+  const p = $('pending');
+  const sig = JSON.stringify((h.pending || []).map(x => x.id));
+  if (p.dataset.sig !== sig) {
+    p.dataset.sig = sig;
+    p.hidden = !(h.pending || []).length;
+    p.innerHTML = '';
+    for (const r of h.pending || []) {
+      const d = document.createElement('div');
+      d.innerHTML = '<h2>Asking to pair</h2><p><b></b></p><div class="code"></div><p class="muted">Allow it only if the same code shows on it.</p>'
+        + '<div class="row"><button class="primary" data-a="approve">Allow</button><button data-a="deny">Refuse</button></div>';
+      d.querySelector('b').textContent = r.name + (r.ip ? ' (' + r.ip + ')' : '');
+      d.querySelector('.code').textContent = r.code;
+      d.querySelectorAll('button').forEach(b => b.onclick = async () => { b.disabled = true; await post('/api/pairing/' + b.dataset.a, { id: r.id }); load(); });
+      p.appendChild(d);
+    }
+  }
+}
+
+function qr(id, text) {
+  const img = $(id);
+  if (!text || !window.qrcode) { img.hidden = true; return; }
+  if (img.dataset.text !== text) {
+    const q = qrcode(0, 'M'); q.addData(text); q.make();
+    img.src = q.createDataURL(5, 2); img.dataset.text = text;
+  }
+  img.hidden = false;
+}
+
+$('hsGo').onclick = () => { try { window.RallyDashController.openHotspot(); } catch (_) {} };
+$('wfSave').onclick = async () => {
+  const name = $('wfName').value.trim();
+  if (!name) { $('wfMsg').textContent = 'The name, exactly as the tablets see it'; return; }
+  $('wfSave').disabled = true;
+  const r = await post('/api/settings', { wifi_ssid: name, wifi_password: $('wfPass').value });
+  $('wfSave').disabled = false;
+  $('wfMsg').textContent = r.ok ? 'Saved' : (r.message || 'Not saved');
+  if (r.ok) { $('wfPass').value = ''; load(); }
+};
+
+$('joinGo').onclick = async () => { $('joinGo').disabled = true; await post('/api/pairing/add_tablets', {}); $('joinGo').disabled = false; load(); };
+
+$('endrun').onclick = async ev => {
+  const b = ev.target;
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'End the run: sure?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'End the run'; }, 4000); return; }
+  await post('/api/end_run');
+  b.dataset.sure = ''; b.textContent = 'Run ended';
+};
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RallyDash apps</title>
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909;
+  --ok: #3FC65F; --bad: #FF5A4E; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 500 19px/1.4 "Barlow Condensed", "Arial Narrow", sans-serif; font-variant-numeric: tabular-nums; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 16px 16px 60px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; border-bottom: 2px solid var(--rule); padding-bottom: 10px; }
+h1 { font-size: 28px; font-weight: 600; margin: 0; }
+header a { margin-left: auto; }
+a { color: var(--ink); font-weight: 600; }
+.muted { color: var(--muted); }
+.app { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; border: 2px solid var(--rule); margin: 10px 0; background: var(--surface); }
+.app .grow { flex: 1; min-width: 200px; }
+.app b { font-size: 22px; font-weight: 600; }
+.app small { display: block; color: var(--muted); font-size: 16px; }
+.tag { font-size: 15px; padding: 0 8px; border: 2px solid var(--ink); margin-left: 6px; }
+.tag.new { background: var(--ink); color: var(--bg); }
+.button, button { font: inherit; color: var(--ink); background: var(--bg); border: 2px solid var(--rule); padding: 6px 18px; min-height: 48px;
+  cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.button.off { opacity: .45; pointer-events: none; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+#msg { min-height: 1.4em; margin: 10px 0; } #msg.bad { color: var(--bad); font-weight: 600; }
+#here { border: 2px solid var(--ink); padding: 12px 14px; margin: 12px 0; background: var(--panel); }
+#here[hidden], #hereQr[hidden] { display: none; }
+#hereAddr { font-size: 24px; font-weight: 600; word-break: break-all; }
+#hereQr { display: block; margin: 10px 0 4px; background: #fff; padding: 8px; border-radius: 10px; image-rendering: pixelated; }
+ol { padding-left: 22px; } li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Apps for this car</h1><span class="muted" id="ver"></span><a href="/settings" id="back">Settings</a></header>
+<p class="muted" id="intro">The RallyDash apps this car has, kept on the controller. Install them on the car's tablets and camera phone from here:
+  no website or signing in needed.</p>
+<div id="here" hidden>
+  <b>These are installed on the tablets and the camera phone, not on this phone.</b>
+  <div class="muted">On each one, on the car's Wi-Fi (or this phone's hotspot), open this address in its browser, or scan the code:</div>
+  <div id="hereAddr">…</div>
+  <img id="hereQr" alt="QR code of the apps address" width="180" height="180" hidden>
+</div>
+<div id="list"></div>
+<div id="msg" role="status" aria-live="polite"></div>
+<button type="button" id="check">Check for new versions</button>
+<h2 style="font-size:22px;font-weight:600;margin:24px 0 6px">Installing on a tablet or phone</h2>
+<ol class="muted" id="how">
+  <li>On the tablet or phone, open this page: the controller's address (as on its screen, or My cars on the account site)
+    followed by <b>/apps</b>, on the car's Wi-Fi (or the controller's hotspot). No pairing or PIN is needed for this page.</li>
+  <li>Tap <b>Download</b> by the app for that device. When Android asks, allow your browser to install apps.</li>
+  <li>Open the downloaded file and tap <b>Install</b>.</li>
+</ol>
+<p class="muted">RallyDash Dash and Trip update themselves from here: their menu › <i>Apps and updates</i>, or they offer it when a new
+  version arrives. New versions come to the controller by themselves while it is online.</p>
+</div>
+<script src="/qrcode.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[c]);
+const APP = window.RallyDashApp || null;            // RallyDash Dash or Trip: it installs for itself
+const CTRL = window.RallyDashController || null;    // the controller's own screen: it installs its own update
+const ROLE = APP && APP.role ? String(APP.role()).split(':')[0] : CTRL ? 'controller' : null;
+const MINE = { dash: 'dash', trip: 'trip', controller: 'controller' }[ROLE] || null;
+const SELF_VERSION = APP && APP.version ? String(APP.version()) : null;
+function msg(t, bad) { $('msg').textContent = t || ''; $('msg').className = bad ? 'bad' : ''; }
+function newer(a, b) {
+  const x = String(a || '').split(/[.-]/).map(n => parseInt(n, 10) || 0), y = String(b || '').split(/[.-]/).map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+if (APP && APP.home) {
+  $('back').textContent = ROLE === 'trip' ? 'Back to the trip meter' : 'Back to the dashboard';
+  $('back').onclick = ev => { ev.preventDefault(); APP.home(); };
+}
+if (CTRL) { $('back').textContent = 'Back'; $('back').href = '/home'; }
+// a tablet or phone's browser, just getting its app (2.8.2): no Settings link or version check (those need pairing)
+const VISITOR = !APP && !CTRL;
+if (VISITOR) { $('back').style.display = 'none'; $('check').style.display = 'none'; }
+let again = null, CHECK_AT = 0;
+
+// 2.9.1: on the controller's own screen, the address the tablets open (a download here would go nowhere)
+async function here() {
+  if (!CTRL) return;
+  let h;
+  try { h = await (await fetch('/api/home', { cache: 'no-store' })).json(); } catch (_) { return; }
+  const url = h.address ? h.address.replace(/\/$/, '') + '/apps' : null;
+  $('here').hidden = false;
+  $('hereAddr').textContent = url || 'Not on a Wi-Fi network yet: connect this phone to the car\u2019s Wi-Fi, or turn on its hotspot';
+  if (url && window.qrcode && $('hereQr').dataset.url !== url) {
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    $('hereQr').src = q.createDataURL(5, 2); $('hereQr').dataset.url = url;
+  }
+  $('hereQr').hidden = !url || !window.qrcode;
+}
+
+async function load() {
+  here();
+  let j;
+  try { j = await (await fetch('api/apps', { cache: 'no-store' })).json(); } catch (_) { msg('No answer from the controller', true); return; }
+  $('ver').textContent = 'controller ' + j.running;
+  const st = j.status || {};
+  // the controller's own app only on the controller (its updates); it comes from the car's set-up link otherwise
+  const apps = j.apps.filter(a => a.app !== 'controller' || CTRL);
+  if (!apps.length) { $('list').innerHTML = '<p class="muted">No apps for this car\u2019s tablets yet: they come with its services (Dashboard, Trip meter, Camera).</p>'; }
+  else $('list').innerHTML = apps.map(a => {
+    const here = a.ready ? 'Version ' + esc(a.version) + ' · ' + (a.size / 1048576).toFixed(1) + ' MB' : a.fetching ? 'Arriving now…'
+      : a.latest ? 'Version ' + esc(a.latest) + ' is on its way to the controller' : 'Not available from RallyDash yet';
+    const running = a.app === 'controller' ? j.running : a.app === MINE ? SELF_VERSION : null;
+    const update = a.ready && running && newer(a.version, running);
+    const tag = a.app === MINE ? '<span class="tag' + (update ? ' new' : '') + '">' + (update ? 'update for this ' + (ROLE === 'controller' ? 'phone' : 'tablet') : 'this ' + (ROLE === 'controller' ? 'phone' : 'tablet')) + '</span>' : '';
+    const act = a.app === MINE && (APP || CTRL)
+      ? (update ? '<button type="button" class="primary" data-install="' + esc(a.app) + '">Install ' + esc(a.version) + '</button>'
+                : '<span class="muted">Up to date' + (running ? ' (' + esc(running) + ')' : '') + '</span>')
+      : a.ready && CTRL ? '<span class="muted">Install on the tablet</span>'
+      : a.ready ? '<a class="button primary" href="/apps/' + esc(a.app) + '.apk" download="' + esc(a.name.replace(/ /g, '-') + '-' + a.version) + '.apk"'
+                  + ' data-dl="' + esc(a.app) + '">Download</a>'
+      : '<span class="button off" aria-disabled="true">' + (a.fetching ? 'Arriving\u2026' : 'Not here yet') + '</span>';
+    return '<div class="app"><div class="grow"><b>' + esc(a.name) + '</b>' + tag + '<small>' + here + '</small></div>' + act + '</div>';
+  }).join('');
+  // what the controller's last check with RallyDash found (2.8.3: always shown, never a stale "Checking")
+  const when = st.checked_ms ? ' (checked ' + new Date(st.checked_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')' : '';
+  // just asked to check: until the answer comes back (up to a minute), say so rather than the last result
+  const waiting = CHECK_AT && Date.now() - CHECK_AT < 60000 && (!st.checked_ms || st.checked_ms < CHECK_AT) && st.state !== 'error' && st.state !== 'off';
+  if (CHECK_AT && !waiting) CHECK_AT = 0;
+  const busy = waiting || st.state === 'checking' || apps.some(a => a.fetching);
+  if (st.state === 'off') msg(st.message || 'The controller needs its RallyDash identity to fetch the apps', true);
+  else if (st.state === 'error') msg('Couldn\u2019t check with RallyDash: ' + (st.message || 'no answer') + when, true);
+  else if (busy) msg(apps.some(a => a.fetching) ? 'Fetching from RallyDash\u2026' : 'Checking with RallyDash\u2026');
+  else if (!st.checked_ms) msg('Not checked with RallyDash yet: it does so a minute after starting, while online.');
+  else msg((st.message || 'Checked') + when + (apps.some(a => !a.ready) ? '. Missing apps arrive by themselves once they\u2019re put up; this page looks again by itself.' : '.'));
+  // waiting for a check, or for apps to arrive: look again
+  clearTimeout(again);
+  if (busy) again = setTimeout(load, 2000);
+  else if (apps.some(a => !a.ready)) again = setTimeout(load, 10000);
+  // 2.8.4: the app is fetched by this page (over the connection already accepted) and handed to the browser as a
+  // finished file (in a browser only: inside RallyDash Dash or Trip the plain link goes to the app, which fetches and
+  // installs it itself, 2.9.1). A plain link makes Chrome on Android pass the download to Android's download service, which fetches
+  // it again itself, won't accept the controller's own certificate, and leaves it "pending" for ever.
+  document.querySelectorAll('[data-dl]').forEach(a => a.onclick = async ev => {
+    if (APP || !window.fetch || !window.URL || !URL.createObjectURL) return;      // the plain link, then
+    ev.preventDefault();
+    if (a.dataset.busy) return;
+    a.dataset.busy = '1';
+    const label = a.textContent;
+    try {
+      const r = await fetch(a.getAttribute('href'), { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status === 404 ? 'not on the controller' : 'answered ' + r.status);
+      const total = +r.headers.get('Content-Length') || 0;
+      let got = 0;
+      const parts = [], rd = r.body && r.body.getReader ? r.body.getReader() : null;
+      if (rd) {
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          parts.push(value); got += value.length;
+          a.textContent = total ? Math.floor(got * 100 / total) + '%' : (got / 1048576).toFixed(1) + ' MB';
+        }
+      } else parts.push(new Uint8Array(await r.arrayBuffer()));
+      const blob = new Blob(parts, { type: 'application/vnd.android.package-archive' });
+      if (total && blob.size !== total) throw new Error('it arrived incomplete: try again');
+      const url = URL.createObjectURL(blob), t = document.createElement('a');
+      t.href = url; t.download = a.getAttribute('download') || 'RallyDash.apk';
+      document.body.appendChild(t); t.click(); t.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+      msg('Downloaded. Open it from the browser\u2019s downloads (or the notification) and tap Install.');
+    } catch (e) {
+      msg('Couldn\u2019t download it: ' + e.message, true);
+    } finally {
+      a.textContent = label; delete a.dataset.busy;
+    }
+  });
+  document.querySelectorAll('[data-install]').forEach(b => b.onclick = () => {
+    const app = b.dataset.install;
+    if (APP && APP.install) APP.install(location.origin + '/apps/' + app + '.apk');
+    else if (CTRL && CTRL.install) CTRL.install(app);
+  });
+}
+$('check').onclick = async () => {
+  CHECK_AT = Date.now();
+  msg('Checking with RallyDash…');
+  try {
+    const r = await fetch('api/apps/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const j = await r.json();
+    if (!r.ok) { CHECK_AT = 0; msg(j.message || 'Not done', true); }
+  } catch (_) { CHECK_AT = 0; msg('No answer from the controller', true); }
+  setTimeout(load, 1500);
+};
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>

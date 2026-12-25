@@ -1,0 +1,2 @@
+package com.pedro.common; public interface ConnectChecker extends BitrateChecker { void onConnectionStarted(String url); void onConnectionSuccess();
+ void onConnectionFailed(String reason); void onDisconnect(); void onAuthError(); void onAuthSuccess(); }

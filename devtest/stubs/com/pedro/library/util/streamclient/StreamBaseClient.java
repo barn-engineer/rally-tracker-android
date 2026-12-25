@@ -1,0 +1,1 @@
+package com.pedro.library.util.streamclient; public abstract class StreamBaseClient { public abstract void setOnlyVideo(boolean v); public abstract void setReTries(int n); }

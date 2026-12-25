@@ -1,0 +1,24 @@
+# Build output and IDE files
+.gradle/
+build/
+*/build/
+devtest/out/
+local.properties
+.idea/
+*.iml
+.vscode/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Never commit secrets: car identity files, keys, certificates, signing keys
+Secrets*.h
+*.pem
+*.crt
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.env
+.env.*

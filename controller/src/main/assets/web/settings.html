@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RallyDash settings</title>
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #C3CBB8; --surface: #CDD4C3; --panel: #D7DDCE; --ink: #161C14; --muted: #4A5545; --rule: #9AA390;
+  --ok: #1F5A2A; --warn: #8A5A00; --bad: #A3201A; color-scheme: light; }
+:root[data-theme="night"] { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909;
+  --ok: #FFB21A; --warn: #FFD27A; --bad: #FF5A4E; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 500 18px/1.35 "Barlow Condensed", "Arial Narrow", sans-serif; font-variant-numeric: tabular-nums; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 14px 16px 40px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; padding-bottom: 10px;
+  border-bottom: 2px solid var(--rule); margin-bottom: 14px; }
+h1 { font-size: 28px; font-weight: 600; margin: 0; }
+h2 { font-size: 20px; font-weight: 600; margin: 0; text-transform: uppercase; letter-spacing: .05em;
+  display: flex; align-items: center; gap: 10px; }
+header .pill { align-self: center; font-size: 16px; }
+header nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+a { color: var(--ink); font-weight: 600; }
+.muted { color: var(--muted); }
+button, input, select { font: inherit; color: var(--ink); }
+button { background: none; border: 2px solid var(--rule); padding: 6px 16px; cursor: pointer; min-height: 44px; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; margin-bottom: 18px; align-items: start; }
+.card { background: var(--surface); border-left: 3px solid var(--rule); padding: 10px 14px 12px; min-width: 0; }
+.card.ok { border-left-color: var(--ok); } .card.warn { border-left-color: var(--warn); } .card.bad { border-left-color: var(--bad); }
+.card.open { grid-column: 1 / -1; }
+.head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.head .switch { margin-left: auto; }
+.pill { font-size: 15px; padding: 0 8px; border: 2px solid currentColor; text-transform: uppercase; }
+.ok .pill { color: var(--ok); } .warn .pill { color: var(--warn); } .bad .pill { color: var(--bad); }
+.note { margin: 0 0 6px; } .bad .note { color: var(--bad); font-weight: 600; }
+.note:empty { display: none; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; }
+dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+/* pairing: devices waiting, and those paired */
+.plist { list-style: none; margin: 6px 0 0; padding: 0; }
+.plist li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.plist li .who { font-weight: 600; } .plist li .muted { font-size: 16px; }
+.plist li button { margin-left: auto; }
+.preq { background: var(--panel); border: 2px solid var(--ink); padding: 10px 12px; margin-top: 8px; }
+.preq .code { font-size: 40px; font-weight: 600; letter-spacing: .06em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+/* a card's settings */
+.panel { margin-top: 12px; padding: 12px; background: var(--panel); border: 2px solid var(--rule); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 10px 18px; }
+label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 16px; }
+label.check { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); font-size: 18px; }
+label small { color: var(--muted); font-size: 15px; }
+input:not(.sw), select { background: var(--surface); border: 2px solid var(--rule); padding: 6px 8px; min-height: 44px; color: var(--ink); width: 100%; }
+input[type=checkbox]:not(.sw) { width: 26px; height: 26px; min-height: 0; accent-color: var(--ink); }
+/* the on/off switch in a card's heading */
+label.switch { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; font-weight: 600;
+  min-height: 44px; color: var(--ink); font-size: 17px; }
+.switch input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 52px; height: 28px; border: 2px solid var(--rule);
+  background: var(--bg); position: relative; margin: 0; cursor: pointer; min-height: 0; padding: 0; flex: none; accent-color: auto; }
+.switch input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; background: var(--muted); transition: left .12s; }
+.switch input[type=checkbox]:checked { border-color: var(--ink); }
+.switch input[type=checkbox]:checked::after { left: 27px; background: var(--ink); }
+.switch input[type=checkbox]:disabled { opacity: .5; }
+input.dirty, select.dirty { border-color: var(--ink); }
+.saverow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.msg.bad { color: var(--bad); font-weight: 600; }
+details.adv { margin-top: 10px; } details.adv summary { cursor: pointer; color: var(--muted); min-height: 32px; }
+details.adv .grid { margin-top: 8px; }
+.gauges { margin-top: 14px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.gauges .top { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; }
+.gauges table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.gauges th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; }
+.gauges td { padding: 3px 6px; }
+.gauges td:first-child { color: var(--muted); width: 2em; }
+.gauges td input { width: 6.5em; }
+.gauges select { width: 100%; }
+.checks div { padding: 2px 0; } .checks .fail { color: var(--bad); font-weight: 600; }
+.term { background: #000; color: #FFB21A; font: 14px/1.35 ui-monospace, Menlo, Consolas, monospace; padding: 10px;
+  height: 260px; overflow: auto; white-space: pre-wrap; border: 2px solid var(--rule); }
+.term .warning { color: #FFD27A; } .term .error { color: #FF5A4E; }
+h2.section { margin: 8px 0; }
+dialog { background: var(--surface); color: var(--ink); border: 2px solid var(--ink); padding: 18px; max-width: min(92vw, 380px); }
+dialog::backdrop { background: rgba(0, 0, 0, .7); }
+dialog h2 { margin-bottom: 8px; }
+dialog p { margin: 0 0 10px; color: var(--muted); }
+dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
+  input[readonly] { opacity: .6; cursor: default; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>RallyDash</h1><span class="pill" id="rolepill" hidden></span><span class="muted" id="ver"></span>
+  <nav><a href="/dashboard">Dashboard</a><a id="triplink" href="#">Trip meter</a><a href="/logs">Logs</a><a href="/design">Dash design</a><a href="/setup">Set up / restore</a></nav>
+</header>
+
+<section class="cards">
+
+  <article class="card" id="c-ecu">
+    <div class="head"><h2>Engine link <span class="pill" id="p-ecu">-</span></h2></div>
+    <p class="note" id="n-ecu"></p><dl id="d-ecu"></dl>
+    <div class="actions"><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label>Connection <select data-key="link">
+          <option value="bluetooth">Bluetooth module (HC-05 / HC-06)</option><option value="usb">USB serial adapter</option>
+          <option value="obd">OBD-II adapter (ELM327: Bluetooth or Bluetooth LE)</option>
+          <option value="sim">Speeduino simulator (made-up engine)</option><option value="obd_sim">OBD-II simulator (made-up car)</option>
+          <option value="off">Off</option></select></label>
+        <label>OBD-II adapter <select data-key="obd_device" class="obdsel"></select>
+          <small>Classic Bluetooth: pair it in Android's Bluetooth settings first (PIN 1234 or 0000).
+          Bluetooth LE adapters don't pair: <a href="#" class="blescan">scan for them</a>.</small></label>
+        <label>Bluetooth module <select data-key="bt_device" class="btsel" data-first="The first HC-05 / HC-06 paired"></select>
+          <small>Pair it first in Android's Bluetooth settings (PIN usually 1234). <a href="#" class="refresh">Refresh</a></small></label>
+        <label>USB adapter <select data-key="usb_device" class="usbsel"></select><small>Only matters with two USB adapters (ECU and GPS) on a hub</small></label>
+        <label>USB baud rate <input data-key="baud" type="number" inputmode="numeric"><small>The Speeduino's secondary serial speed</small></label>
+      </div>
+      <details class="adv"><summary>Advanced</summary><div class="grid">
+        <label>Mode <select data-key="mode"><option value="poll">Poll: ask 10 times a second</option><option value="listen">Listen: something else asks</option></select></label>
+        <label>Requests a second <input data-key="poll_hz" type="number" step="0.5"></label>
+        <label>Launch-control byte <input data-key="launch_byte" type="number"><small>74 with the launch mod; -1 without</small></label>
+        <label>Injections per cycle <input data-key="squirts_per_cycle" type="number"><small>For the injector duty readout</small></label>
+      </div></details>
+    </form>
+  </article>
+
+  <article class="card" id="c-gps">
+    <div class="head"><h2>GPS <span class="pill" id="p-gps">-</span></h2></div>
+    <p class="note" id="n-gps"></p><dl id="d-gps"></dl>
+    <div class="actions"><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label>GPS <select data-key="gps_source"><option value="tablet">This device's own GPS</option>
+          <option value="usb">USB GPS receiver</option><option value="bluetooth">Bluetooth GPS receiver</option>
+          <option value="sim">Simulated drive (for testing indoors)</option></select>
+          <small>An external receiver with its antenna on the roof keeps a steadier fix</small></label>
+        <label>Bluetooth receiver <select data-key="gps_bt_device" class="btsel" data-first="The first with GPS in its name"></select>
+          <small>Pair it first in Android's Bluetooth settings</small></label>
+        <label>USB receiver <select data-key="gps_usb_device" class="usbsel"></select></label>
+        <label>USB receiver speed (baud) <input data-key="gps_baud" placeholder="auto"><small>auto finds it</small></label>
+      </div>
+      <details class="adv"><summary>Simulated drive</summary><div class="grid">
+        <label>Fixes a second <input data-key="gps_sim_hz" type="number" min="1" max="10"><small>A pretend car doing 3.4 km laps, with a 20 s stop at each start</small></label>
+      </div></details>
+    </form>
+  </article>
+
+  <article class="card" id="c-mot">
+    <div class="head"><h2>Motion sensors <span class="pill" id="p-mot">-</span></h2>
+      <label class="switch"><input type="checkbox" data-key="motion" class="sw" data-instant aria-label="Motion logging on or off"><span>On</span></label></div>
+    <p class="note" id="n-mot"></p><dl id="d-mot"></dl>
+    <div class="actions"><button type="button" id="calbtn">Calibrate</button><button type="button" id="calcancel" hidden>Cancel</button>
+      <button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <p class="muted" style="margin:0 0 10px">Mount the device firmly. With automatic calibration it levels itself whenever the car
+        is stopped and learns which way is forward from the GPS as you drive. Or Calibrate by hand: keep the car still and level
+        for 3 s, then brake firmly in a straight line to a stop.</p>
+      <div class="grid">
+        <label class="check"><input type="checkbox" data-key="motion_auto"> Calibrate automatically</label>
+        <label>Readings a second <input data-key="motion_hz" type="number"><small>Into motion-….csv with each run's logs</small></label>
+      </div>
+      <details class="adv"><summary>Events sent to the tracker</summary><div class="grid">
+        <label class="check"><input type="checkbox" data-key="events"> Send events (braking, corners, jumps, impacts, spins, stops)</label>
+        <label>Braking above (g) <input data-key="evt_brake_g" type="number" step="0.05"></label>
+        <label>Cornering above (g) <input data-key="evt_corner_g" type="number" step="0.05"></label>
+        <label>Spin above (°/s) <input data-key="evt_spin_dps" type="number"></label>
+        <label>Impact above (g) <input data-key="evt_impact_g" type="number" step="0.5"></label>
+        <label>Possible off: still for (s) <input data-key="evt_off_s" type="number"><small>after an impact, spin or sudden stop</small></label>
+        <label>Sudden stop: from (mph) <input data-key="evt_stop_mph" type="number"></label>
+        <label>Sudden stop: within (s) <input data-key="evt_stop_s" type="number" step="0.5"><small>to a standstill</small></label>
+      </div></details>
+      <p><a href="#" id="calclear">Forget the calibration</a></p>
+    </form>
+  </article>
+
+  <article class="card" id="c-log">
+    <div class="head"><h2>Logging <span class="pill" id="p-log">-</span></h2></div>
+    <p class="note" id="n-log"></p><dl id="d-log"></dl>
+    <div class="actions"><a href="/logs" style="align-self:center">Download logs</a><button type="button" id="endrun">End run</button><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label>Log <select data-key="log"><option value="running">While the engine runs or the car moves</option><option value="always">Whenever data arrives</option><option value="off">Off</option></select></label>
+        <label>Seconds between rows <input data-key="log_every_s" type="number" step="0.1"><small>0 = every reply (10 a second)</small></label>
+        <label>Moving above (mph) <input data-key="log_move_mph" type="number"><small>Starts a run, by the GPS</small></label>
+        <label>End the run after parked for (s) <input data-key="log_park_s" type="number"></label>
+        <label>Keep at most (MB) <input data-key="log_max_mb" type="number"></label>
+        <label class="check"><input type="checkbox" data-key="log_raw"> Add the raw bytes to each row</label>
+      </div>
+    </form>
+  </article>
+
+  <article class="card" id="c-aws">
+    <div class="head"><h2>Online tracking <span class="pill" id="p-aws">-</span></h2>
+      <label class="switch" title="The connection to RallyDash (managing it from the account site)"><input type="checkbox" data-key="tracker" class="sw" data-instant aria-label="Connection to RallyDash on or off"><span>On</span></label></div>
+    <div class="head" style="margin-top:8px"><h2 style="font-size:inherit">Send the car's location</h2>
+      <label class="switch"><input type="checkbox" data-key="send_location" class="sw" data-instant aria-label="Send the car's location on or off"><span>On</span></label></div>
+    <p class="muted" style="margin:0 0 8px">Off when installed. On: the car's position goes to the Rally Tracker (with the Tracking service). The switch
+      at the top is the connection itself, which also lets you manage this controller from your RallyDash account.</p>
+    <p class="note" id="n-aws"></p><dl id="d-aws"></dl>
+    <div class="actions"><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label>Server address <input data-key="aws_host" placeholder="xxxx-ats.iot.eu-west-1.amazonaws.com"></label>
+        <label>Thing name <input data-key="thing_name"></label>
+        <label>Messages a second <input data-key="aws_hz" type="number" step="0.5"><small>Faster GPS fixes go in each message's pts</small></label>
+      </div>
+      <p class="muted" style="margin:12px 0 6px">Make this controller a car with a <b>registration code</b> from account.rally-tracker.co.uk (<i>My cars › Register a car</i>):</p>
+      <div class="grid"><label>Registration code <input id="regcode" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN"></label></div>
+      <div class="actions" style="justify-content:flex-start"><button type="button" id="register">Register</button></div>
+      <p class="muted" style="margin:12px 0 6px">Or choose a car's <b>Secrets.h</b> from aws\new-vehicle.ps1 (or the CA, certificate and key joined in one text file).</p>
+      <input type="file" id="secrets" accept=".h,.txt,.pem,text/plain">
+      <div class="checks" id="checks"></div>
+      <details class="adv"><summary>Advanced</summary><div class="grid">
+        <label>At least (s) between messages <input data-key="min_interval_s" type="number" step="0.1"><small>0 = no limit</small></label>
+        <label>Client ID <input data-key="client_id"><small>auto = thing name + "-tablet"; each device needs its own</small></label>
+        <label>Topic <input data-key="topic"></label>
+        <label>Registration address <input data-key="register_url" placeholder="https://account.rally-tracker.co.uk/api/car/register"><small>Empty = the RallyDash account site</small></label>
+        <label>Extra fields <input data-key="extra_fields"><small>gps_ms, alt, sats, hdop, course, g</small></label>
+        <label>ECU bytes sent <select data-key="ecu_bytes"><option value="0">All 123</option><option value="40">First 40 (as the ESP32)</option></select></label>
+      </div></details>
+    </form>
+  </article>
+
+  <article class="card" id="c-pair">
+    <div class="head"><h2>Pairing <span class="pill" id="p-pair">-</span></h2>
+      <label class="switch" title="Let plain web browsers pair (they still need allowing)"><input type="checkbox" data-key="web_access" class="sw" data-instant aria-label="Browser access on or off"><span>On</span></label></div>
+    <p class="note" id="n-pair"></p>
+    <div id="pairreq"></div>
+    <ul class="plist" id="pairlist"></ul>
+    <p class="note muted">The switch lets plain web browsers ask to pair (off: only the RallyDash and RallyDash Camera apps). Everything still has to be allowed here or in the controller's notification.</p>
+    <p id="joinline"></p>
+    <div class="actions"><button type="button" id="addtabs">Add tablets for 15 minutes</button><button type="button" class="edit">Tablets and Wi-Fi</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label class="check wide"><input type="checkbox" data-key="auto_join"> RallyDash Dash and Trip tablets join by themselves, without the admin PIN,
+          for 15 minutes after the controller starts or after <i>Add tablets</i></label>
+        <label class="check wide"><input type="checkbox" data-key="tablet_kiosk"> A tablet that joins becomes this car's screen (kiosk mode: its home screen, pinned)</label>
+        <label>The car's Wi-Fi name <input data-key="wifi_ssid" autocomplete="off" spellcheck="false"><small>For the QR code on the controller's screen that joins a tablet to it</small></label>
+        <label>Its password <input data-key="wifi_password" type="password" autocomplete="off"><small>Empty for an open network</small></label>
+      </div>
+    </form>
+  </article>
+
+  <article class="card" id="c-video">
+    <div class="head"><h2>Live video <span class="pill" id="p-video">-</span></h2></div>
+    <p class="note" id="n-video"></p><dl id="d-video"></dl>
+    <div class="actions"><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label class="wide">Live video address <input data-key="video_url" placeholder="Empty: RallyDash's address for this car" autocomplete="off" spellcheck="false">
+          <small>Where the camera phone sends its live video. Leave it empty to use RallyDash's own address for this car (with
+            the Camera service: shown on the Rally Tracker to you and your public link). Or your own server:
+            rtsp://user:password@server:8554/path, or srt://server:8890?streamid=publish:path:user:password.</small></label>
+        <label class="wide">Camera 1 <select data-key="camera_does">
+          <option value="stream">Streams live only</option>
+          <option value="record">Records to the phone only</option>
+          <option value="both">Streams live and records to the phone</option>
+          <option value="off">Off (neither)</option></select>
+          <small>Recordings stay on the camera phone (full quality, for replays). A camera phone can override this on its own page.</small></label>
+        <label class="wide">Camera 2 <select data-key="camera_does_2">
+          <option value="stream">Streams live only</option>
+          <option value="record">Records to the phone only</option>
+          <option value="both">Streams live and records to the phone</option>
+          <option value="off">Off (neither)</option></select>
+          <small>A second camera phone, set to "Camera 2" on its own page.</small></label>
+        <label class="wide">Camera 2's live video address <input data-key="video_url_2" placeholder="Empty: RallyDash's address for this car's camera 2" autocomplete="off" spellcheck="false"></label>
+      </div>
+    </form>
+  </article>
+
+  <article class="card" id="c-cam" hidden>
+    <div class="head"><h2>Camera 1 <span class="pill" id="p-cam">-</span></h2></div>
+    <p class="note" id="n-cam"></p><dl id="d-cam"></dl>
+    <div class="actions"><a id="camlink" target="_blank" rel="noopener">Open the camera's control page</a></div>
+  </article>
+
+  <article class="card" id="c-cam2" hidden>
+    <div class="head"><h2>Camera 2 <span class="pill" id="p-cam2">-</span></h2></div>
+    <p class="note" id="n-cam2"></p><dl id="d-cam2"></dl>
+    <div class="actions"><a id="camlink2" target="_blank" rel="noopener">Open the camera's control page</a></div>
+  </article>
+
+  <article class="card" id="c-up">
+    <div class="head"><h2>Log upload <span class="pill" id="p-up">-</span></h2>
+      <label class="switch"><input type="checkbox" data-key="upload" class="sw" data-instant aria-label="Log upload on or off"><span>On</span></label></div>
+    <p class="note" id="n-up"></p><dl id="d-up"></dl>
+    <div class="actions"><button type="button" id="upnow">Upload now</button><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <p class="muted" style="margin:0 0 10px">Run aws\setup-log-upload.ps1 once; it prints these four values.</p>
+      <div class="grid">
+        <label>Bucket <input data-key="s3_bucket"></label>
+        <label>Bucket's region <input data-key="s3_region"></label>
+        <label>Credentials endpoint <input data-key="cred_host" placeholder="xxxx.credentials.iot.eu-west-1.amazonaws.com"></label>
+        <label>Role alias <input data-key="role_alias"></label>
+      </div>
+      <details class="adv"><summary>Advanced</summary><div class="grid">
+        <label>Folder in the bucket <input data-key="s3_prefix"><small>Then the thing name, then each run</small></label>
+        <label>Upload every (s) <input data-key="upload_every_s" type="number"></label>
+      </div></details>
+    </form>
+  </article>
+
+  <article class="card" id="c-dash">
+    <div class="head"><h2>Dashboard</h2></div>
+    <dl id="d-dash"></dl>
+    <div class="actions"><a href="/design" style="align-self:center">Design the dashboard</a><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label>Theme <select data-key="theme"><option value="night">Night</option><option value="day">Day</option></select></label>
+        <label>Speed shown <select data-key="speed_source"><option value="gps">GPS</option><option value="vss">Speeduino VSS</option><option value="none">None</option></select></label>
+        <label>Speed unit <input data-key="speed_unit"></label>
+        <label class="check"><input type="checkbox" data-key="show_gear"> Show the gear</label>
+        <label>Shift lights from (rpm) <input data-key="shift_start" type="number"></label>
+        <label>Shift now (rpm) <input data-key="shift_rpm" type="number"></label>
+      </div>
+      <div class="gauges">
+        <div class="top">
+          <label>Gauges <select id="g-preset"><option value="stock">Stock for this car's engine data</option><option value="custom">Custom</option></select></label>
+          <label id="g-nl">How many <select id="g-n"><option>4</option><option>8</option><option>12</option></select></label>
+          <button type="button" id="g-stock">Back to stock now</button>
+        </div>
+        <input type="hidden" data-key="dash_tiles">
+        <table id="g-table" hidden><thead><tr><th>#</th><th>Shows</th><th>Warn at</th><th>Alarm at</th></tr></thead><tbody></tbody></table>
+        <p class="muted" style="margin:6px 0 0">Four to a row, in this order. Limits are optional: <i>at or above</i>, or <i>at or below</i>
+          for battery and fuel level, either way for g, trims and yaw. Coolant, inlet air, battery and air–fuel also use the
+          alarms below.</p>
+      </div>
+      <details class="adv"><summary>Alarms and rev strip</summary><div class="grid">
+        <label>Rev strip full scale (rpm) <input data-key="rev_scale" type="number"></label>
+        <label>Coolant warning (°C) <input data-key="coolant_warn" type="number"></label>
+        <label>Coolant alarm (°C) <input data-key="coolant_alarm" type="number"></label>
+        <label>Inlet air warning (°C) <input data-key="iat_warn" type="number"></label>
+        <label>Battery low (V) <input data-key="battery_low" type="number" step="0.1"></label>
+        <label>Lean alarm above AFR <input data-key="afr_lean" type="number" step="0.1"></label>
+      </div></details>
+    </form>
+  </article>
+
+  <article class="card" id="c-trip">
+    <div class="head"><h2>Trip meter</h2></div>
+    <dl id="d-trip"></dl>
+    <div class="actions"><a id="triplink2" href="#" style="align-self:center">Open the trip meter</a><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label>Time zone <input data-key="timezone"><small>For the time card: Europe/London</small></label>
+        <label>Standing still below (km/h) <input data-key="still_kmh" type="number" step="0.1"></label>
+        <label>Bridge GPS gaps up to (s) <input data-key="max_gap_s" type="number"></label>
+      </div>
+    </form>
+  </article>
+
+  <article class="card" id="c-net">
+    <div class="head"><h2>This device</h2></div>
+    <p class="note muted" id="thisrole"></p>
+    <dl id="d-net"></dl>
+    <div class="actions"><button type="button" id="rolebtn" hidden>Change this device's role</button><button type="button" class="edit">Settings</button></div>
+    <form class="panel" hidden>
+      <div class="grid">
+        <label>Vehicle name <input data-key="vehicle_name" id="vname"><small id="vnameNote">The car's name. A car registered
+          with a code takes the name from My cars on the account site.</small></label>
+        <label>Admin PIN <input data-key="admin_pin" type="password" inputmode="numeric" autocomplete="new-password">
+          <small>Pairs laptops and tablets, and is needed to change settings. 6 to 12 digits. Leave empty to keep it.</small></label>
+      </div>
+    </form>
+  </article>
+
+</section>
+
+<h2 class="section">Live log</h2>
+<div class="term" id="term" role="log" aria-live="off"></div>
+</div>
+
+<dialog id="pindlg">
+  <form method="dialog" id="pinform">
+    <h2>Admin PIN</h2>
+    <p id="pinwhy">Changing settings from another device needs the admin PIN.</p>
+    <input id="pinin" type="password" inputmode="numeric" autocomplete="off" aria-label="Admin PIN">
+    <div class="saverow"><button class="primary" value="ok">OK</button><button value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<script src="fields.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const all = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+let S = null, logAfter = 0, pin = '', orig = {}, devs = { bluetooth: [], usb: [] };
+const trip = location.protocol + '//' + location.hostname + ':8090/';
+$('triplink').href = trip; $('triplink2').href = trip;
+
+function esc(t) { return String(t).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[c]); }
+function dl(id, rows) {
+  $(id).innerHTML = rows.filter(r => r[1] !== null && r[1] !== undefined && r[1] !== '')
+    .map(r => '<dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd>').join('');
+}
+function card(k, level, word, note) {
+  $('c-' + k).classList.remove('ok', 'warn', 'bad');
+  $('c-' + k).classList.add(level);
+  $('p-' + k).textContent = word; $('n-' + k).textContent = note || '';
+}
+function val(el) { return el.type === 'checkbox' ? el.checked : el.value; }
+function shown(v) { return Array.isArray(v) ? v.join(', ') : v === null || v === undefined ? '' : String(v); }
+
+// ------------------------------------------------------------ sending, with the PIN asked for only when needed
+function askPin(why) {
+  return new Promise(resolve => {
+    const d = $('pindlg');
+    $('pinwhy').textContent = why;
+    $('pinin').value = '';
+    d.onclose = () => resolve(d.returnValue === 'ok' ? $('pinin').value : null);
+    d.showModal();
+    $('pinin').focus();
+  });
+}
+async function post(path, body, isText) {
+  for (let tries = 0; tries < 4; tries++) {
+    const opts = isText
+      ? { method: 'POST', headers: { 'Content-Type': 'text/plain', 'X-Pin': pin }, body }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { pin })) };
+    let r, j;
+    try { r = await fetch(path, opts); j = await r.json(); } catch (_) { return { ok: false, message: 'No answer from the controller' }; }
+    if (r.status === 403 && /PIN/.test(j.message || '') && !/^Settings can only be changed/.test(j.message || '') && !/locked|wait/i.test(j.message || '')) {
+      const p = await askPin(tries === 0 ? 'Changing settings from another device needs the admin PIN.' : (j.message || 'Wrong PIN') + ': try again.');
+      if (p === null) return { ok: false, message: 'Not saved' };
+      pin = p;
+      continue;
+    }
+    return Object.assign({ ok: r.ok }, j);
+  }
+  return { ok: false, message: 'Wrong PIN' };
+}
+
+// ------------------------------------------------------------ settings in the cards
+function fillFields(root) {
+  if (!S) return;
+  const c = S.settings;
+  all('[data-key]', root).forEach(el => {
+    const k = el.dataset.key;
+    if (k === 'admin_pin') { el.value = ''; el.placeholder = c.admin_pin_set ? 'set: type a new one to change it' : 'none'; orig[k] = ''; return; }
+    if (k === 'dash_tiles') { el.value = JSON.stringify(c[k] || []); orig[k] = el.value; el.classList.remove('dirty'); gLoad(); return; }
+    if (el.type === 'checkbox') el.checked = !!c[k];
+    else if (el.classList.contains('btsel') || el.classList.contains('usbsel') || el.classList.contains('obdsel')) fillDevices(el, shown(c[k]));
+    else el.value = shown(c[k]);
+    orig[k] = val(el);
+    el.classList.remove('dirty');
+  });
+}
+function fillDevices(sel, want) {
+  if (sel.classList.contains('obdsel')) return fillObd(sel, want);
+  const bt = sel.classList.contains('btsel');
+  const list = bt ? devs.bluetooth : devs.usb;
+  const opts = ['<option value="">' + esc(bt ? sel.dataset.first : 'Find it automatically') + '</option>']
+    .concat(list.map(d => bt ? '<option value="' + esc(d.address) + '">' + esc(d.name || '?') + ' (' + esc(d.address) + ')</option>'
+                             : '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>'));
+  if (want && !list.some(d => (bt ? d.address : d.id) === want)) opts.push('<option value="' + esc(want) + '">' + esc(want) + (bt ? ' (not paired now)' : ' (not plugged in now)') + '</option>');
+  sel.innerHTML = opts.join('');
+  sel.value = want || '';
+}
+let bleFound = [];
+function fillObd(sel, want) {
+  const opts = ['<option value="">The first paired adapter with OBD, ELM or Vgate in its name</option>']
+    .concat(devs.bluetooth.map(d => '<option value="' + esc(d.address) + '">' + esc(d.name || '?') + ' (paired, ' + esc(d.address) + ')</option>'))
+    .concat(bleFound.map(d => '<option value="ble:' + esc(d.address) + '">' + esc(d.name || '?') + ' (Bluetooth LE, ' + esc(d.address) + ')</option>'));
+  const known = v => v === '' || devs.bluetooth.some(d => d.address === v) || bleFound.some(d => 'ble:' + d.address === v);
+  if (want && !known(want)) opts.push('<option value="' + esc(want) + '">' + esc(want) + ' (not found now)</option>');
+  sel.innerHTML = opts.join('');
+  sel.value = want || '';
+}
+all('a.blescan').forEach(a => a.onclick = async ev => {
+  ev.preventDefault();
+  a.textContent = 'scanning…';
+  try { bleFound = (await (await fetch('api/devices?ble=1')).json()).ble || []; } catch (_) { bleFound = []; }
+  a.textContent = bleFound.length ? 'found ' + bleFound.length + ': scan again' : 'none found: scan again';
+  all('.obdsel').forEach(s => fillDevices(s, s.value));
+});
+async function devices() {
+  try { devs = await (await fetch('api/devices')).json(); } catch (_) {}
+}
+
+function openPanel(cardEl, open) {
+  const f = cardEl.querySelector('form.panel'), b = cardEl.querySelector('button.edit');
+  if (!f) return;
+  if (open) { fillFields(f); f.hidden = false; cardEl.classList.add('open'); b.setAttribute('aria-expanded', 'true'); f.querySelector('input,select')?.focus(); }
+  else { f.hidden = true; cardEl.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); }
+  b.textContent = open ? 'Close' : (b.dataset.label || 'Settings');
+}
+
+all('form.panel').forEach(f => {
+  const cardEl = f.closest('.card');
+  const b = cardEl.querySelector('button.edit');
+  b.dataset.label = b.textContent;
+  b.setAttribute('aria-expanded', 'false');
+  b.onclick = () => openPanel(cardEl, f.hidden);
+  // each panel's own Save and Cancel
+  const row = document.createElement('div');
+  row.className = 'saverow';
+  row.innerHTML = '<button class="primary" type="submit">Save</button><button type="button" class="cancel">Cancel</button><span class="msg" role="status" aria-live="polite"></span>';
+  f.appendChild(row);
+  row.querySelector('.cancel').onclick = () => openPanel(cardEl, false);
+  f.addEventListener('input', ev => { const el = ev.target; if (el.dataset.key) el.classList.toggle('dirty', val(el) !== orig[el.dataset.key]); });
+  f.addEventListener('change', ev => { const el = ev.target; if (el.dataset.key) el.classList.toggle('dirty', val(el) !== orig[el.dataset.key]); });
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const msg = row.querySelector('.msg');
+    const body = {};
+    all('[data-key]', f).forEach(el => {
+      const k = el.dataset.key;
+      if (k === 'admin_pin' && !el.value) return;
+      if (val(el) !== orig[k]) body[k] = val(el);
+    });
+    if (!Object.keys(body).length) { openPanel(cardEl, false); return; }
+    msg.className = 'msg'; msg.textContent = 'Saving…';
+    const j = await post('api/settings', body);
+    if (!j.ok) { msg.className = 'msg bad'; msg.textContent = j.message; return; }
+    if (body.admin_pin !== undefined) pin = body.admin_pin;
+    msg.textContent = j.message || 'Saved';
+    await refresh();
+    setTimeout(() => { msg.textContent = ''; openPanel(cardEl, false); }, 900);
+  };
+});
+
+// the on/off switches save straight away
+all('[data-instant]').forEach(el => {
+  el.onchange = async () => {
+    el.disabled = true;
+    const j = await post('api/settings', { [el.dataset.key]: el.checked });
+    el.disabled = false;
+    if (!j.ok) { el.checked = !el.checked; alertIn(el, j.message); }
+    refresh();
+  };
+});
+function alertIn(el, text) {
+  const n = el.closest('.card').querySelector('.note');
+  if (n) { n.textContent = text; n.style.color = 'var(--bad)'; setTimeout(() => { n.style.color = ''; }, 4000); }
+}
+all('a.refresh').forEach(a => a.onclick = async ev => {
+  ev.preventDefault(); await devices();
+  all('.btsel,.usbsel,.obdsel').forEach(s => fillDevices(s, s.value));
+});
+
+// ------------------------------------------------------------ status
+// ------------------------------------------------------------ pairing
+const PTYPES = { dash: 'Dash tablet (app)', trip: 'Trip tablet (app)', display: 'Display (app)', camera: 'Camera (app)', browser: 'Web browser' };
+function ago(ms) {
+  if (!ms) return '';
+  const s = Math.round((Date.now() - ms) / 1000);
+  return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
+}
+let pairSig = '';
+async function pairLoad() {
+  let j;
+  try { j = await (await fetch('api/pairing/list', { cache: 'no-store' })).json(); } catch (_) { return; }
+  if (!j.ok) return;
+  const sig = JSON.stringify([j.devices.map(d => [d.id, d.name, Math.round(d.seen / 60000)]), j.pending.map(r => r.id), j.you]);
+  const n = j.devices.length, w = j.pending.length;
+  card('pair', w ? 'warn' : 'ok', w ? w + ' waiting' : n + ' paired', '');
+  // 2.16.0: the add-tablets window
+  const left = j.join_left_s || 0;
+  $('joinline').textContent = !j.auto_join ? 'Tablets don\u2019t join by themselves: pair them with the admin PIN.'
+    : left > 0 ? 'Adding tablets: RallyDash Dash and Trip on the car\u2019s Wi-Fi join by themselves for the next ' + Math.ceil(left / 60) + ' min.'
+    : 'Not adding tablets just now. Add tablets lets RallyDash Dash and Trip join by themselves for 15 minutes.';
+  $('addtabs').hidden = !j.auto_join;
+  if (sig === pairSig) return;
+  pairSig = sig;
+  const req = $('pairreq');
+  req.innerHTML = '';
+  for (const r of j.pending) {
+    const d = document.createElement('div');
+    d.className = 'preq';
+    d.innerHTML = '<div><b></b> asks to pair: allow it only if this code shows on it</div><div class="code"></div>'
+      + '<div class="actions"><button class="primary" data-a="approve">Allow</button><button data-a="deny">Refuse</button></div>';
+    d.querySelector('b').textContent = r.name + ' (' + (PTYPES[r.type] || r.type) + (r.ip ? ', ' + r.ip : '') + ')';
+    d.querySelector('.code').textContent = r.code;
+    d.querySelectorAll('button').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      const res = await post('api/pairing/' + b.dataset.a, { id: r.id });
+      if (!res.ok) alertIn(b, res.message);
+      pairSig = ''; pairLoad();
+    });
+    req.appendChild(d);
+  }
+  const ul = $('pairlist');
+  ul.innerHTML = '';
+  if (!n) ul.innerHTML = '<li class="muted">Nothing paired yet. Open RallyDash on a tablet (as a display), or RallyDash Camera, and it asks to pair.</li>';
+  for (const d of j.devices) {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="who"></span><span class="muted"></span><button>Remove</button>';
+    li.querySelector('.who').textContent = d.name + (d.id === j.you ? ' (this one)' : '');
+    li.querySelector('.muted').textContent = [PTYPES[d.type] || d.type, d.auto ? 'joined by itself' : null, d.ip, d.seen ? 'seen ' + ago(d.seen) : null].filter(Boolean).join(' · ');
+    li.querySelector('button').onclick = async ev => {
+      const b = ev.target;
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Remove: sure?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Remove'; }, 4000); return; }
+      const res = await post('api/pairing/remove', { id: d.id });
+      if (!res.ok) alertIn(b, res.message);
+      pairSig = ''; pairLoad();
+    };
+    ul.appendChild(li);
+  }
+}
+
+$('addtabs').onclick = async ev => {
+  const b = ev.target;
+  b.disabled = true;
+  const r = await post('api/pairing/add_tablets', {});
+  b.disabled = false;
+  if (!r.ok) alertIn(b, r.message); else { const n = b.closest('.card').querySelector('.note'); if (n) n.textContent = r.message; }
+  pairSig = ''; pairLoad();
+};
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch('api/status')).json(); } catch (_) { return; }
+  S = s;
+  pairLoad();
+  if (s.setup_needed && !/[?&]nosetup/.test(location.search)) { location.replace('/setup'); return; }
+  document.documentElement.dataset.theme = s.settings.theme;
+  $('ver').textContent = (s.settings.vehicle_name ? s.settings.vehicle_name + ' · ' : '') + 'version ' + s.version;
+  const c = s.settings;
+  // a name from the account site is changed there (My cars), not here
+  const fromAcct = !!(s.car_name && s.car_name.from_account);
+  $('vname').readOnly = fromAcct;
+  $('vnameNote').textContent = fromAcct ? 'From My cars on the account site: rename the car there (this follows within a few minutes).'
+    : 'The car\u2019s name. A car registered with a code takes the name from My cars on the account site.';
+  // switches follow the settings unless being changed
+  all('[data-instant]').forEach(el => {
+    if (!el.disabled) el.checked = !!c[el.dataset.key];
+    el.nextElementSibling.textContent = el.checked ? 'On' : 'Off';
+  });
+
+  const L = s.link || {};
+  const lw = { ok: ['ok', 'OK'], waiting: ['warn', 'Waiting'], stale: ['bad', 'Stale'], bad_data: ['bad', 'Bad data'],
+    no_port: ['bad', 'No link'], off: ['warn', 'Off'], error: ['bad', 'Error'], starting: ['warn', 'Starting'] }[L.state] || ['warn', L.state];
+  card('ecu', lw[0], lw[1], L.state === 'ok' ? '' : L.message);
+  const e = s.ecu;
+  const linkName = { bluetooth: 'Speeduino over Bluetooth', usb: 'Speeduino over USB', sim: 'Speeduino simulator',
+    obd: 'OBD-II adapter', obd_sim: 'OBD-II simulator', off: 'Off' }[c.link] || c.link;
+  const ob = s.obd || {};
+  dl('d-ecu', [['Connection', linkName], ['Link', L.port], ['Adapter', ob.adapter], ['Protocol', ob.protocol],
+    ['Values offered', ob.pids], [s.obd ? 'Readings' : 'Replies', s.fresh ? s.rate_hz + ' a second' : null],
+    ['RPM', e ? e.rpm : null], ['Coolant', e ? e.clt_c + ' °C' : null], ['Battery', e ? e.battery_v + ' V' : null]]);
+
+  const g = s.gps;
+  const gw = g.state === 'fix' ? ['ok', 'Fix'] : g.state === 'no_permission' ? ['bad', 'Not allowed'] : g.state === 'off' ? ['bad', 'Off']
+    : g.state === 'no_gps' ? ['bad', 'No GPS'] : g.state === 'poor' ? ['warn', 'Poor fix'] : ['warn', 'No fix'];
+  card('gps', gw[0], gw[1], g.state === 'fix' ? '' : g.message);
+  dl('d-gps', [['Receiver', g.source === 'tablet' ? 'this device' : (g.receiver || g.source)],
+    ['Fixes', g.rate_hz ? g.rate_hz + ' a second' : null], ['Satellites', g.sats], ['HDOP', g.hdop],
+    ['Speed', g.speed_mph !== null ? g.speed_mph + ' mph' : null],
+    ['Position', g.lat !== null ? g.lat.toFixed(5) + ', ' + g.lon.toFixed(5) : null], ['Height', g.alt !== null ? Math.round(g.alt) + ' m' : null]]);
+
+  const mo = s.motion, cal = mo.cal || {};
+  const mw = { ok: ['ok', 'OK'], raw: ['warn', 'Not calibrated'], off: ['warn', 'Off'], no_sensor: ['bad', 'No sensor'], waiting: ['warn', 'Waiting'] }[mo.state] || ['warn', mo.state];
+  const calOn = cal.step === 'still' || cal.step === 'brake';
+  card('mot', calOn ? 'warn' : mw[0], calOn ? 'Calibrating' : mw[1], calOn || cal.step === 'failed' ? cal.message : (mo.auto || (cal.step === 'done' ? cal.message : mo.message)));
+  const nw = mo.now;
+  dl('d-mot', [['Readings', mo.rate_hz && mo.state !== 'off' ? mo.rate_hz + ' a second' : null],
+    ['Accel / brake', nw ? nw.long_g.toFixed(2) + ' g' : null], ['Cornering', nw ? nw.lat_g.toFixed(2) + ' g' : null],
+    ['Vertical', nw ? nw.vert_g.toFixed(2) + ' g' : null], ['Yaw', nw ? nw.yaw.toFixed(1) + ' °/s' : null]]);
+  $('endrun').hidden = !s.log.run;
+  $('calbtn').hidden = calOn || !c.motion; $('calcancel').hidden = !calOn;
+
+  const lg = s.log;
+  card('log', lg.state === 'logging' ? 'ok' : lg.state === 'error' || lg.state === 'full' ? 'bad' : 'warn', lg.state, lg.message);
+  dl('d-log', [['Logs', { running: 'while the engine runs or the car moves', always: 'whenever data arrives', off: 'off' }[c.log]],
+    ['Run', lg.run], ['Engine rows', lg.rows || null], ['GPS fixes', lg.gps_rows || null]]);
+
+  const a = s.aws;
+  const aw = !a.enabled ? ['warn', 'Off'] : a.state === 'connected' ? ['ok', 'Connected'] : ['bad', a.state.replace('_', ' ')];
+  card('aws', aw[0], aw[1], a.state === 'connected' || !a.enabled ? '' : a.message);
+  dl('d-aws', [['Host', a.host], ['Client ID', a.client_id], ['Waiting to send', a.queue], ['Sent', a.sent],
+    ['Certificates', a.certs ? 'present' : 'not imported']]);
+
+  // live video (2.9.0): RallyDash's address for this car, or one set here; the camera phone takes it from here
+  const vi = s.video || {};
+  card('video', vi.from === 'none' ? 'warn' : 'ok', vi.from === 'settings' ? 'Set here' : vi.from === 'rallydash' ? 'RallyDash' : 'None',
+    vi.from === 'settings' ? 'Camera 1 sends its live video to the address set here.'
+    : vi.from === 'rallydash' ? 'The cameras send their live video to RallyDash, for the Rally Tracker (you, and your public link).'
+    : 'No live video address: the car hasn\u2019t got the Camera service, and none is set here. The cameras only record.');
+  const DOES = { stream: 'streams live', record: 'records to the phone', both: 'streams and records', off: 'off' };
+  const v2 = vi.cam2 || {};
+  dl('d-video', [['Camera 1', DOES[vi.does] || null],
+    ['Address', vi.url || null], ['Camera 2', DOES[v2.does] ? DOES[v2.does] + (v2.from === 'settings' ? ', to ' + v2.url : '') : null], ['RallyDash\u2019s for this car', vi.from === 'settings' ? vi.auto || 'none (no Camera service)' : null]]);
+
+  // the camera phone, when there is one: it reports in to this controller
+  // 2.10.0: up to two camera phones (each says which it is)
+  [['cam', s.camera, 'camlink'], ['cam2', s.camera2, 'camlink2']].forEach(([id, cm, link]) => {
+    $('c-' + id).hidden = !cm;
+    if (!cm) return;
+    const names = { live: 'Streaming', connecting: 'Connecting', retrying: 'Reconnecting', error: 'Problem', off: 'Off',
+      ready: 'Ready', recording: 'Recording only', lost: 'Not heard from' };
+    const lvl = cm.state === 'live' || cm.state === 'recording' ? 'ok' : cm.state === 'lost' || cm.state === 'error' ? 'bad' : 'warn';
+    card(id, lvl, names[cm.state] || cm.state, cm.state === 'lost' ? 'Last heard from ' + cm.seen_s + ' s ago' : cm.message);
+    dl('d-' + id, [['Sending', cm.kbps != null ? cm.kbps + ' kbps' : null], ['Recording', cm.rec ? 'yes' : 'no'], ['Control page', cm.url]]);
+    if (cm.url && $(link).href !== cm.url) $(link).href = cm.url;
+  });
+
+  const up = s.upload;
+  const uw = !up.enabled ? ['warn', 'Off'] : up.state === 'ok' ? ['ok', 'OK'] : up.state === 'off' || up.state === 'starting' ? ['warn', 'Starting'] : ['bad', up.state.replace('_', ' ')];
+  card('up', uw[0], uw[1], up.enabled ? up.message : '');
+  dl('d-up', [['Bucket', up.bucket || 'not set'], ['Sent', up.enabled ? up.sent_mb + ' MB in ' + up.parts + ' parts' : null],
+    ['Waiting', up.enabled ? up.waiting_mb + ' MB' : null], ['Last upload', up.last_ok ? new Date(up.last_ok * 1000).toTimeString().slice(0, 8) : null],
+    ['Setup backup', !s.backup ? null : s.backup.state === 'ok' ? 'saved ' + new Date(s.backup.last_ms).toLocaleString() + (s.backup.pending ? ' (a change waiting)' : '')
+      : s.backup.state === 'error' ? 'failed: ' + s.backup.message : s.backup.message || s.backup.state]]);
+  $('upnow').hidden = !c.upload;
+
+  dl('d-dash', [['Theme', c.theme], ['Gauges', c.dash_tiles && c.dash_tiles.length ? c.dash_tiles.length + ', custom' : 'stock'],
+    ['Speed', c.speed_source === 'none' ? 'not shown' : c.speed_source.toUpperCase() + ', ' + c.speed_unit],
+    ['Shift lights', c.shift_start + '–' + c.shift_rpm + ' rpm']]);
+  const t = s.trip || {};
+  dl('d-trip', [['Total', t.total_m !== undefined ? (t.total_m / 1000).toFixed(2) + ' km' : null], ['Time zone', c.timezone]]);
+
+  const n = s.network, host = n.ip || location.hostname;
+  dl('d-net', [['Vehicle', c.vehicle_name || null], ['Thing', c.thing_name || null], ['Network', n.up ? 'connected' : 'not connected'], ['Dashboard', 'http://' + host + ':' + n.dash_port],
+    ['Trip meter', 'http://' + host + ':' + n.trip_port], ['Admin PIN', c.admin_pin_set ? 'set' : 'none']]);
+}
+
+// ------------------------------------------------------------ buttons
+async function motionCmd(cmd) {
+  const j = await post('api/motion', { cmd });
+  if (!j.ok) alertIn($('calbtn'), j.message);
+  refresh();
+}
+$('calbtn').onclick = () => motionCmd('calibrate');
+$('calcancel').onclick = () => motionCmd('cancel');
+$('calclear').onclick = ev => { ev.preventDefault(); if (confirm('Forget the calibration? Only raw readings are logged until it is calibrated again.')) motionCmd('clear'); };
+$('upnow').onclick = async () => { const j = await post('api/upload', {}); if (!j.ok) alertIn($('upnow'), j.message); refresh(); };
+
+function showChecks(j) {
+  const rows = (j.found || []).map(x => '<div class="' + (x.found ? '' : 'fail') + '">' + esc(x.item) + ': ' + (x.found ? 'found' + (x.value ? ' (' + esc(x.value) + ')' : '') : 'NOT FOUND') + '</div>')
+    .concat((j.checks || []).map(x => '<div class="' + x.level + '">' + (x.level === 'ok' ? 'OK' : x.level.toUpperCase()) + ': ' + esc(x.text) + '</div>'));
+  if (j.message) rows.unshift('<div><b>' + esc(j.message) + '</b></div>');
+  $('checks').innerHTML = rows.join('');
+}
+$('register').onclick = async () => {
+  const code = $('regcode').value.trim();
+  if (code.replace(/[^A-Za-z0-9]/g, '').length !== 12) { $('checks').textContent = 'The registration code is 12 letters and digits, like ABCD-EFGH-JKMN.'; return; }
+  $('checks').textContent = 'Registering…';
+  let j = await post('api/register', { code });
+  if (!j.ok && j.replace) {
+    if (!confirm(j.message + '\n\nRegister it as the new car?')) { $('checks').textContent = 'Not changed.'; return; }
+    j = await post('api/register', { code, replace: true });
+  }
+  if (j.ok) $('regcode').value = '';
+  showChecks(j);
+  await refresh();
+};
+$('secrets').onchange = async () => {
+  const f = $('secrets').files[0];
+  if (!f) return;
+  $('checks').textContent = 'Importing…';
+  const j = await post('api/secrets', await f.text(), true);
+  showChecks(j);
+  $('secrets').value = '';
+  await refresh();
+  fillFields($('c-aws').querySelector('form'));
+};
+(async () => {
+  try {
+    const j = await (await fetch('api/certs')).json();
+    if (j.present) showChecks({ checks: j.checks });
+  } catch (_) {}
+})();
+
+if (window.RallyDashApp) {
+  // shown in RallyDash Dash or Trip: these settings are the controller's
+  const r = String(window.RallyDashApp.role()), parts = r.split(':');
+  $('rolepill').hidden = false;
+  $('rolepill').textContent = parts[0] === 'trip' ? 'Trip tablet' : 'Dash tablet';
+  $('thisrole').textContent = 'Shown on the ' + (parts[0] === 'trip' ? 'trip' : 'dash') + ' tablet, from the controller'
+    + (parts[1] ? ' at ' + parts[1] : ' it found on the Wi-Fi') + '. These settings are the controller\'s.';
+  $('rolebtn').hidden = false;
+  $('rolebtn').textContent = 'The controller\'s address…';
+  $('rolebtn').onclick = () => window.RallyDashApp.changeAddress();
+  if (window.RallyDashApp.home) {
+    // back to this tablet's own page (the trip meter is on another port, so not a plain link)
+    const back = document.createElement('a');
+    back.href = '#';
+    back.textContent = parts[0] === 'trip' ? 'Back to the trip meter' : 'Back to the dashboard';
+    back.onclick = ev => { ev.preventDefault(); window.RallyDashApp.home(); };
+    document.querySelector('header nav').prepend(back);
+  }
+}
+
+// ------------------------------------------------------------ the live log
+async function logs() {
+  try {
+    const lines = await (await fetch('api/log?after=' + logAfter)).json();
+    if (lines.length) {
+      const t = $('term'), atEnd = t.scrollTop + t.clientHeight >= t.scrollHeight - 20;
+      lines.forEach(l => {
+        logAfter = l.n;
+        const d = document.createElement('div');
+        d.className = l.level;
+        d.textContent = new Date(l.t * 1000).toTimeString().slice(0, 8) + '  ' + l.msg;
+        t.appendChild(d);
+      });
+      while (t.childNodes.length > 500) t.removeChild(t.firstChild);
+      if (atEnd) t.scrollTop = t.scrollHeight;
+    }
+  } catch (_) {}
+}
+
+devices().then(refresh);
+logs();
+setInterval(refresh, 1000);
+setInterval(logs, 2000);
+
+// ------------------------------------------------------------ the dashboard's gauges
+const gIn = () => document.querySelector('[data-key="dash_tiles"]');
+let gRows = [];
+function gOptions(sel) {
+  const groups = {};
+  RallyFields.FIELDS.forEach(f => { (groups[f.group] = groups[f.group] || []).push(f); });
+  const src = RallyFields.sourceOf(S && S.settings ? S.settings.link : '');
+  return Object.keys(groups).map(g => {
+    const opts = groups[g].filter(f => RallyFields.has(f, src) || f.id === sel);
+    return opts.length ? '<optgroup label="' + esc(g) + '">' + opts.map(f =>
+      '<option value="' + f.id + '"' + (f.id === sel ? ' selected' : '') + '>' + esc(f.label + (f.unit ? ' (' + f.unit + ')' : '')) +
+      (RallyFields.has(f, src) ? '' : ' (not on this car)') + '</option>').join('') + '</optgroup>' : '';
+  }).join('');
+}
+function gDraw() {
+  const custom = gRows.length > 0;
+  $('g-preset').value = custom ? 'custom' : 'stock';
+  $('g-nl').hidden = !custom; $('g-table').hidden = !custom;
+  if (custom) $('g-n').value = String(gRows.length);
+  const tb = $('g-table').querySelector('tbody');
+  tb.innerHTML = gRows.map((t, i) => '<tr><td>' + (i + 1) + '</td><td><select data-i="' + i + '" data-p="f">' + gOptions(t.f) + '</select></td>' +
+    '<td><input type="number" step="any" data-i="' + i + '" data-p="warn" value="' + (t.warn ?? '') + '"></td>' +
+    '<td><input type="number" step="any" data-i="' + i + '" data-p="alarm" value="' + (t.alarm ?? '') + '"></td></tr>').join('');
+}
+function gStore() {
+  const el = gIn();
+  el.value = JSON.stringify(gRows);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function gLoad() {
+  try { gRows = JSON.parse(gIn().value || '[]'); } catch (_) { gRows = []; }
+  gDraw();
+}
+function gStockRows(n) {
+  const src = RallyFields.sourceOf(S && S.settings ? S.settings.link : ''), stock = RallyFields.stockFor(src);
+  const ids = stock.concat(RallyFields.FIELDS.filter(f => RallyFields.has(f, src)).map(f => f.id).filter(id => !stock.includes(id)));
+  return ids.slice(0, n).map(f => ({ f, warn: null, alarm: null }));
+}
+$('g-preset').onchange = () => {
+  gRows = $('g-preset').value === 'stock' ? [] : gStockRows(8);
+  gDraw(); gStore();
+};
+$('g-n').onchange = () => {
+  const n = +$('g-n').value, fill = gStockRows(12).filter(t => !gRows.some(r => r.f === t.f));
+  gRows = gRows.slice(0, n).concat(fill.slice(0, Math.max(0, n - gRows.length)));
+  gDraw(); gStore();
+};
+$('g-table').addEventListener('change', ev => {
+  const el = ev.target, i = +el.dataset.i, p = el.dataset.p;
+  if (p === undefined) return;
+  gRows[i][p] = p === 'f' ? el.value : (el.value === '' ? null : +el.value);
+  gStore();
+});
+$('g-stock').onclick = async () => {
+  const j = await post('api/settings', { dash_tiles: [] });
+  if (!j.ok) { alert(j.message || 'Not saved'); return; }
+  gIn().value = '[]'; orig.dash_tiles = '[]'; gIn().classList.remove('dirty');
+  gRows = []; gDraw();
+  await refresh();
+};
+
+$('endrun').onclick = async () => {
+  if (!confirm('End the run? Logging stops and the tracker is told the silence is deliberate.')) return;
+  await fetch('api/end_run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+};
+
+/* paired with the controller? If this device's pairing is removed, go to the pairing page rather than show nothing */
+setInterval(async () => {
+  try {
+    const j = await (await fetch('/api/pair/hello', { cache: 'no-store' })).json();
+    if (j && j.paired === false) location.replace('/pair?next=' + encodeURIComponent(location.pathname + location.search));
+  } catch (_) {}
+}, 15000);
+</script>
+</body>
+</html>

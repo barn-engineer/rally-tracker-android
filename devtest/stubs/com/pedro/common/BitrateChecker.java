@@ -1,0 +1,1 @@
+package com.pedro.common; public interface BitrateChecker { default void onNewBitrate(long b){} default void onStreamingStats(StreamingStatsReport r){} }

@@ -1,0 +1,23 @@
+plugins {
+    id 'com.android.library'
+}
+
+// What RallyDash and RallyDash Camera share: the core (data, the web server, pairing, the camera engine and its
+// overlay), finding the controller on the car's Wi-Fi, and the pages' fonts.
+android {
+    namespace 'uk.co.rallytracker.dash.shared'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}

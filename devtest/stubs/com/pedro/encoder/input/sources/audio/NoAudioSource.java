@@ -1,0 +1,1 @@
+package com.pedro.encoder.input.sources.audio; public final class NoAudioSource extends AudioSource {}

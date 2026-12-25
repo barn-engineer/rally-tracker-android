@@ -1,0 +1,1 @@
+package com.pedro.library.view; public interface TakePhotoCallback { void onTakePhoto(android.graphics.Bitmap b); }

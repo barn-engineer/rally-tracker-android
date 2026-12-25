@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Engine</title>
+<style>
+/* Fonts are served by pidash itself, so the screen works with no internet in the car. */
+@font-face { font-family: "Seg"; src: url(fonts/DSEG7Classic-Bold.woff2) format("woff2"); font-weight: 700; font-display: block; }
+@font-face { font-family: "Seg"; src: url(fonts/DSEG7Classic-Regular.woff2) format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+
+/* Day: a reflective LCD, like the Terratrip, readable in direct sun. Night: amber on black, kind to night vision. */
+:root {
+  --bg: #C3CBB8; --ink: #161C14; --ghost: #B1B9A6; --muted: #4A5545; --rule: #9AA390;
+  --alarm-bg: #A3201A; --alarm-ink: #F3EADB; --warn-bg: #161C14; --warn-ink: #C3CBB8;
+  --good: #1D7A33; --down: #B3221B;
+  color-scheme: light;
+}
+:root[data-theme="night"] {
+  --bg: #000000; --ink: #FFB21A; --ghost: #261A04; --muted: #A47318; --rule: #3A2909;
+  --alarm-bg: #D0281E; --alarm-ink: #000000; --warn-bg: #FFB21A; --warn-ink: #000000;
+  --good: #3FC65F; --down: #FF4A3D;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --bg: #000000; --ink: #FFB21A; --ghost: #261A04; --muted: #A47318; --rule: #3A2909;
+    --alarm-bg: #D0281E; --alarm-ink: #000000; --warn-bg: #FFB21A; --warn-ink: #000000;
+    --good: #3FC65F; --down: #FF4A3D;
+    color-scheme: dark;
+  }
+}
+
+/* One unit scales everything: 8 px on an 800 x 480 screen. */
+:root { --u: min(1vw, 1.6667vh); box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+*, *::before, *::after { box-sizing: inherit; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); overflow: hidden; cursor: none;
+  font: 500 calc(var(--u) * 2.4) / 1.15 "Barlow Condensed", "DejaVu Sans Condensed", "Arial Narrow", sans-serif;
+  -webkit-font-smoothing: antialiased; user-select: none; -webkit-tap-highlight-color: transparent; }
+* { cursor: none !important; }        /* no pointer anywhere: the kiosk's own pointer is invisible too */
+
+.dash { height: 100%; display: grid; gap: calc(var(--u) * 1.2);
+  grid-template-rows: calc(var(--u) * 5) minmax(0, 1fr) auto auto minmax(calc(var(--u) * 5), auto);
+  padding: calc(var(--u) * 1.6) calc(var(--u) * 2) calc(var(--u) * 0.8); }
+
+/* ------------------------------------------------ rev strip: the shift light */
+.rev { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: calc(var(--u) * 0.45); align-items: end; }
+.rev i { display: block; height: 62%; background: var(--ghost); }
+.rev i.hot { height: 100%; }
+.rev i.on { background: var(--ink); }
+.rev i.hot.on { background: var(--ink); }
+body.shift .rev i { background: var(--alarm-bg); height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  body.shift .rev { animation: blink 0.16s steps(1) infinite; }
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+/* ------------------------------------------------ seven-segment readouts */
+.seg { position: relative; font-family: "Seg", monospace; font-weight: 700; font-style: italic;
+  line-height: 1; white-space: pre; font-feature-settings: "tnum"; }
+.seg .ghost { color: var(--ghost); }
+.seg .val { position: absolute; inset: 0 0 auto auto; }
+.lbl { color: var(--muted); font-weight: 600; letter-spacing: 0.01em; }
+.unit { color: var(--muted); font-weight: 500; }
+
+/* ------------------------------------------------ hero: RPM, then road speed at the same size, then gear */
+:root { --hero: calc(var(--u) * 13.5); }
+body:not(.no-gear):not(.no-speed) { --hero: calc(var(--u) * 10.6); }   /* all three on one row: a little smaller */
+body.t12 { --hero: calc(var(--u) * 7.2); }                               /* twelve gauges: the hero gives up height */
+body.t12:not(.no-gear):not(.no-speed) { --hero: calc(var(--u) * 7.2); }
+.hero { display: flex; align-items: stretch; gap: calc(var(--u) * 3);
+  align-items: end; border-bottom: 2px solid var(--rule); padding-bottom: calc(var(--u) * 1.2); min-height: 0; }
+.hero .read { display: grid; grid-template-rows: auto auto; justify-items: end; }
+.hero .rpm { justify-items: start; }
+.hero .rpm .seg, .hero .speed .seg, .hero .gear .seg { font-size: var(--hero); }
+/* never taller than the room left for them (more gauges, status lights): the hero row is a size container */
+.hero { container-type: size; }
+.hero .rpm .seg, .hero .speed .seg, .hero .gear .seg { font-size: min(var(--hero), calc(100cqh - var(--u) * 6.4)); }
+.hero .gear { margin-left: auto; padding-right: calc(var(--hero) * 0.1); }   /* room for the digit's slant */
+.hero .cap { display: flex; gap: calc(var(--u) * 1); align-items: baseline;
+  font-size: calc(var(--u) * 2.8); margin-top: calc(var(--u) * 0.6); }
+.hero .gear, .hero .speed { padding-left: calc(var(--u) * 3); border-left: 2px solid var(--rule); align-self: stretch; align-content: end; }
+body.no-gear .hero .gear, body.no-speed .hero .speed { display: none; }
+.hero .rpm.flag .seg .val { color: var(--alarm-bg); }
+/* launch control: one badge beside "Engine rpm". Clutch fault (red) before limiter active before armed (green). */
+#launch { margin-left: calc(var(--u) * 1.6); padding: 0 calc(var(--u) * 1.1); font-weight: 600; letter-spacing: 0.04em;
+  line-height: 1.35; border-radius: 3px; white-space: nowrap; }
+#launch.armed { background: var(--good); color: var(--bg); }
+#launch.limit { background: var(--ink); color: var(--bg); }
+#launch.fault { background: var(--alarm-bg); color: var(--alarm-ink); font-size: 1.15em; }
+@media (prefers-reduced-motion: no-preference) {
+  #launch.fault { animation: faultpulse 1s steps(1) infinite; }
+}
+@keyframes faultpulse { 50% { outline: calc(var(--u) * 0.4) solid var(--alarm-bg); outline-offset: calc(var(--u) * 0.4); } }
+
+/* ------------------------------------------------ the eight readouts */
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: calc(var(--u) * 1.2); row-gap: calc(var(--u) * 1.2); }
+.grid { --tseg: calc(var(--u) * 5.8); --tlbl: calc(var(--u) * 2.5); }
+body.t12 .grid { --tseg: calc(var(--u) * 4.2); --tlbl: calc(var(--u) * 2.2); row-gap: calc(var(--u) * 0.8); }
+body.t4 .grid { --tseg: calc(var(--u) * 7.5); --tlbl: calc(var(--u) * 2.8); }
+.tile { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr;
+  padding: calc(var(--u) * 0.9) calc(var(--u) * 1.2) calc(var(--u) * 1.1);
+  border-left: 2px solid var(--rule); min-width: 0; }
+.tile .lbl { font-size: var(--tlbl); grid-column: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .sub { font-size: calc(var(--u) * 2.2); color: var(--muted); grid-column: 2; text-align: right; white-space: nowrap; }
+.tile .row { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: flex-end; gap: calc(var(--u) * 0.8);
+  margin-top: calc(var(--u) * 0.4); }
+.tile .seg { font-size: var(--tseg); }
+.tile.nd .seg .val { opacity: 0; }
+.tile .unit { font-size: calc(var(--u) * 2.4); min-width: calc(var(--u) * 3); }
+.tile.warn { background: var(--warn-bg); border-left-color: var(--warn-bg); }
+.tile.alarm { background: var(--alarm-bg); border-left-color: var(--alarm-bg); }
+.tile.warn :is(.lbl, .unit, .sub, .val), .tile.alarm :is(.lbl, .unit, .sub, .val) { color: var(--warn-ink); }
+.tile.alarm :is(.lbl, .unit, .sub, .val) { color: var(--alarm-ink); }
+.tile.warn .ghost { color: color-mix(in srgb, var(--warn-bg) 82%, var(--warn-ink)); }
+.tile.alarm .ghost { color: color-mix(in srgb, var(--alarm-bg) 85%, var(--alarm-ink)); }
+
+/* ------------------------------------------------ status lights: the Speeduino's status bits */
+.lamps { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 0.8); }
+.lamp { font-size: calc(var(--u) * 2.2); font-weight: 600; letter-spacing: 0.06em; line-height: 1;
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 1.1); border: 2px solid var(--rule); color: var(--ghost);
+  white-space: nowrap; border-radius: 2px; }
+.lamp.nd { border-style: dashed; }
+.lamp.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.lamp.good { background: var(--good); border-color: var(--good); color: var(--bg); }
+.lamp.warn { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn-ink); }
+.lamp.alarm { background: var(--alarm-bg); border-color: var(--alarm-bg); color: var(--alarm-ink); }
+body.nolamps .lamps { display: none; }
+/* twelve gauges and a row of lights: everything a little tighter so the top row keeps readable digits */
+body.t12:not(.nolamps) .dash { gap: var(--u); }
+body.t12:not(.nolamps) .grid { --tseg: calc(var(--u) * 3.5); --tlbl: calc(var(--u) * 2); row-gap: calc(var(--u) * 0.6); }
+body.t12:not(.nolamps) .tile { padding: calc(var(--u) * 0.5) calc(var(--u) * 1.2) calc(var(--u) * 0.6); }
+body.t12:not(.nolamps) .tile .row { margin-top: 0; }
+body.t12:not(.nolamps) .lamp { font-size: calc(var(--u) * 2); padding: calc(var(--u) * 0.45) calc(var(--u) * 1); }
+body.nolamps .dash { grid-template-rows: calc(var(--u) * 5) minmax(0, 1fr) auto minmax(calc(var(--u) * 5), auto); }
+
+/* ------------------------------------------------ status line */
+.status { display: flex; align-items: center; gap: calc(var(--u) * 3); border-top: 2px solid var(--rule);
+  font-size: calc(var(--u) * 2.6); font-weight: 600; color: var(--ink); min-width: 0; white-space: nowrap; }
+/* a light: round and green when working, square and red when not (the shape tells them apart without colour) */
+.ind { display: inline-flex; align-items: center; gap: calc(var(--u) * 0.9); }
+.ind i { width: calc(var(--u) * 1.7); height: calc(var(--u) * 1.7); background: var(--down); border-radius: 2px; }
+.ind.ok i { background: var(--good); border-radius: 50%; }
+.ind:not(.ok) { color: var(--down); }
+#ip { font-variant-numeric: tabular-nums; }
+#ip:empty { display: none; }
+.status #hot { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.status .grow { flex: 1; }
+.status button { font: inherit; font-weight: 500; color: var(--ink); background: none; border: 2px solid var(--rule);
+  padding: 0 calc(var(--u) * 1.4); height: calc(var(--u) * 4); cursor: pointer; }
+.status button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+#recbtn.on.live { background: var(--alarm-bg); color: var(--alarm-ink); border-color: var(--alarm-bg); }
+.status button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* no data: the digits fall back to their unlit segments */
+body.nodata .hero .seg .val { opacity: 0; }
+body.nodata .hero .rpm .seg .val { opacity: 1; }
+
+/* the design page's preview: a pointer, gauges to click, the chosen one outlined */
+body.preview, body.preview * { cursor: default !important; }
+body.preview .tile { cursor: pointer !important; }
+body.preview .tile:hover { outline: 2px dashed var(--muted); outline-offset: -2px; }
+body.preview .tile.picked { outline: 3px solid var(--ink); outline-offset: -3px; }
+
+/* phone, upright */
+@media (max-aspect-ratio: 1/1) {
+  :root { --u: min(2vw, 1.05vh); }
+  .dash { grid-template-rows: calc(var(--u) * 5) auto auto auto auto; align-content: start; }
+  body.nolamps .dash { grid-template-rows: calc(var(--u) * 5) auto auto auto; }
+  /* upright phone: the page scrolls rather than squeezing onto one screen */
+  html, body { height: auto; }
+  body { overflow: auto; }
+  .dash { height: auto; min-height: 100vh; }
+  .hero { min-height: auto; container-type: normal; }
+  /* RPM across the top, speed and gear below */
+  .hero { display: grid; grid-template-columns: 1fr auto; row-gap: calc(var(--u) * 3); }
+  .hero .rpm { grid-column: 1 / -1; }
+  .hero .speed { border-left: 0; padding-left: 0; justify-items: start; }
+  body.no-gear .hero .speed { grid-column: 1 / -1; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .status { flex-wrap: wrap; padding-top: calc(var(--u) * 1); row-gap: calc(var(--u) * 1); }
+  .status #hot { flex-basis: 100%; order: 9; white-space: normal; }
+}
+</style>
+</head>
+<body class="nodata">
+<main class="dash">
+  <div class="rev" id="rev" aria-hidden="true"></div>
+
+  <section class="hero" aria-label="Engine speed, gear and road speed">
+    <div class="read rpm" data-key="rpm">
+      <div class="seg"><span class="ghost">8888</span><span class="val" id="rpm">----</span></div>
+      <div class="cap"><span class="lbl">Engine</span><span class="unit">rpm</span><span id="launch" hidden></span></div>
+    </div>
+    <div class="read speed">
+      <div class="seg"><span class="ghost">888</span><span class="val" id="speed">---</span></div>
+      <div class="cap"><span class="lbl">Speed</span><span class="unit" id="speed-unit">mph</span></div>
+    </div>
+    <div class="read gear">
+      <div class="seg"><span class="ghost">8</span><span class="val" id="gear">-</span></div>
+      <div class="cap"><span class="lbl">Gear</span></div>
+    </div>
+  </section>
+
+  <section class="grid" id="tiles"></section>
+  <section class="lamps" id="lamps" aria-label="Status lights"></section>
+
+  <footer class="status" aria-label="Connections">
+    <span class="ind" id="i-ecu"><i></i>ECU</span>
+    <span class="ind" id="i-wifi"><i></i>Wi-Fi<span id="ip"></span></span>
+    <span class="ind" id="i-gps" hidden><i></i>GPS</span>
+    <span class="ind" id="i-aws" hidden><i></i>Online</span>
+    <span class="ind" id="i-cam" hidden><i></i>CAM</span>
+    <span id="hot" hidden></span>
+    <span class="grow"></span>
+    <button id="cambtn" type="button" hidden>Cam</button>
+    <button id="recbtn" type="button" hidden>Rec</button>
+    <button id="theme" type="button">Night</button>
+  </footer>
+</main>
+
+<script src="fields.js"></script>
+<script>
+/* ---------------------------------------------------------------------------------------------------
+   The gauges: 4, 8 or 12, four per row, chosen on the settings page (Dashboard → Gauges) from the list in
+   fields.js. With none chosen, the stock eight below. A gauge turns amber or red by RallyDash's built-in alarms
+   (coolant, inlet air, battery, lean) and by the warn and alarm limits set for it.
+   --------------------------------------------------------------------------------------------------- */
+const REV_SEGMENTS = 32;
+
+let CFG = { theme: 'night', ui_hz: 15, speed_source: 'none', speed_unit: 'mph', show_gear: false, dash_tiles: [], dash_lamps: [],
+            shift_start: 5500, shift_rpm: 7000, rev_scale: 8000 };
+const $ = id => document.getElementById(id);
+let tiles = [], lamps = [];
+let revCells = [], lastMsgT = 0;
+
+/* A number laid out on n seven-segment digits: '!' is DSEG's digit-wide blank, so the value sits right-aligned
+   over its unlit '8's. */
+function segText(v, digits, dp) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '-'.repeat(digits - (dp || 0)) + (dp ? '.' + '-'.repeat(dp) : '');
+  let s = dp ? Number(v).toFixed(dp) : String(Math.round(v));
+  const width = digits + (dp ? 1 : 0);
+  const max = Math.pow(10, digits - (dp || 0) - (v < 0 ? 1 : 0)) - Math.pow(10, -(dp || 0));
+  if (Math.abs(v) > max) s = (v < 0 ? '-' : '') + max.toFixed(dp || 0);
+  return '!'.repeat(Math.max(0, width - s.length)) + s;
+}
+function ghostText(digits, dp) { return '8'.repeat(digits - (dp || 0)) + (dp ? '.' + '8'.repeat(dp) : ''); }
+
+function build() {
+  const L = RallyFields.layout(CFG.dash_tiles, CFG.source);
+  document.body.classList.toggle('t4', L.length <= 4);
+  document.body.classList.toggle('t12', L.length > 8);
+  L.forEach(g => {
+    const t = g.field;
+    const el = document.createElement('div');
+    el.className = 'tile nd';
+    el.innerHTML = '<span class="lbl"></span><span class="sub"></span>' +
+      '<div class="row"><div class="seg"><span class="ghost"></span><span class="val"></span></div><span class="unit"></span></div>';
+    el.querySelector('.lbl').textContent = t.label;
+    el.querySelector('.unit').textContent = t.unit;
+    el.querySelector('.ghost').textContent = ghostText(t.digits, t.dp);
+    el.querySelector('.val').textContent = segText(null, t.digits, t.dp);
+    $('tiles').appendChild(el);
+    tiles.push({ el, val: el.querySelector('.val'), sub: el.querySelector('.sub'), t, g, last: null, cls: '', nd: true });
+  });
+  // the status lights
+  $('lamps').innerHTML = '';
+  lamps = RallyFields.lamps(CFG.dash_lamps).map(Ld => {
+    const el = document.createElement('span');
+    el.className = 'lamp nd';
+    el.textContent = Ld.label;
+    $('lamps').appendChild(el);
+    return { el, L: Ld, cls: 'nd', text: Ld.label };
+  });
+  document.body.classList.toggle('nolamps', !lamps.length);
+  const rev = $('rev');
+  rev.style.setProperty('--n', REV_SEGMENTS);
+  rev.innerHTML = '<i></i>'.repeat(REV_SEGMENTS);
+  revCells = [...rev.children];
+  layoutRev();
+  document.body.classList.toggle('no-gear', !CFG.show_gear);
+  document.body.classList.toggle('no-speed', CFG.speed_source === 'none');
+  $('speed-unit').textContent = CFG.speed_unit;
+}
+function layoutRev() {
+  const hotFrom = Math.floor(CFG.shift_start / CFG.rev_scale * REV_SEGMENTS);
+  revCells.forEach((c, i) => c.classList.toggle('hot', i >= hotFrom));
+}
+
+function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
+
+function render(s) {
+  const e = s.ecu;
+  document.body.classList.toggle('nodata', !e);
+  const flagged = {};
+  (s.alarms || []).forEach(a => { if (flagged[a.key] !== 'alarm') flagged[a.key] = a.level; });
+
+  // rpm and the rev strip
+  const rpm = e ? e.rpm : 0;
+  setText($('rpm'), e ? segText(rpm, 4) : '----');
+  const lit = Math.round(Math.min(1, rpm / CFG.rev_scale) * REV_SEGMENTS);
+  revCells.forEach((c, i) => c.classList.toggle('on', i < lit));
+  document.body.classList.toggle('shift', !!e && rpm >= CFG.shift_rpm);
+  document.querySelector('.hero .rpm').classList.toggle('flag', !!flagged.rpm);
+
+  // launch control
+  const L = (e && e.launch) || {}, lb = $('launch');
+  const [cls, word] = L.fault ? ['fault', 'CLUTCH FAULT'] : L.hard || L.soft ? ['limit', 'LAUNCH LIMIT']
+    : L.armed ? ['armed', 'LAUNCH ARMED'] : ['', ''];
+  lb.hidden = !cls;
+  if (lb.className !== cls) lb.className = cls;
+  setText(lb, word);
+
+  // gear and speed
+  if (CFG.show_gear) setText($('gear'), e && e.gear !== undefined ? (e.gear === 0 ? 'n' : String(e.gear % 10)) : '-');
+  if (CFG.speed_source !== 'none') setText($('speed'), segText(s.speed, 3));
+
+  // the gauges: engine values need engine data; GPS and motion ones have their own
+  const ee = e || {};
+  for (const T of tiles) {
+    const t = T.t;
+    const useAlt = !!(e && t.alt && t.alt.when(e));
+    if (T.alt !== useAlt) { T.alt = useAlt; T.el.querySelector('.lbl').textContent = useAlt ? t.alt.label : t.label; }
+    let v = null;
+    try { v = useAlt ? t.alt.get(ee) : t.get(ee, s); } catch (_) {}
+    if (v === undefined || (typeof v === 'number' && Number.isNaN(v))) v = null;
+    const nd = v === null;
+    if (nd !== T.nd) { T.el.classList.toggle('nd', nd); T.nd = nd; }
+    const txt = segText(v, t.digits, t.dp);
+    if (txt !== T.last) { T.val.textContent = txt; T.last = txt; }
+    if (t.sub) { let sb = ''; try { sb = nd ? '' : t.sub(ee, s); } catch (_) {} setText(T.sub, sb); }
+    const built = t.alarm && e ? (flagged[t.alarm] || '') : '';
+    const own = RallyFields.level(T.g, v);
+    const cls = built === 'alarm' || own === 'alarm' ? 'alarm' : built || own;
+    if (cls !== T.cls) { T.el.classList.remove('warn', 'alarm'); if (cls) T.el.classList.add(cls); T.cls = cls; }
+  }
+
+  // the status lights
+  for (const T of lamps) {
+    const st = RallyFields.lampState(T.L, e, s);
+    const cls = st.lvl || (st.nd ? 'nd' : '');
+    if (cls !== T.cls) { T.el.className = 'lamp' + (cls ? ' ' + cls : ''); T.cls = cls; }
+    if (st.text !== T.text) { T.el.textContent = st.text; T.text = st.text; }
+  }
+
+  // the four lights (worked out by pidash, so the HDMI and Waveshare screens always agree)
+  const ind = s.ind || { ecu: !!e, wifi: false, gps: null, aws: null };
+  for (const k of ['ecu', 'wifi', 'gps', 'aws', 'cam']) {
+    const el = $('i-' + k);
+    el.hidden = ind[k] === null || ind[k] === undefined;
+    const ok = ind[k] === true;
+    if (el.classList.contains('ok') !== ok) el.classList.toggle('ok', ok);
+    el.title = el.firstChild.nextSibling.textContent + (ok ? ': working' : ': not working');
+  }
+  camButtons(s.camctl);
+  setText($('ip'), ind.ip || '');   // the Pi's address on any network (the light's own spacing separates it)
+  // while the Pi is its own hotspot: how to join it (you need this to reach the status page)
+  const hot = $('hot'), h = s.net && s.net.hotspot;
+  hot.hidden = !h;
+  if (h) setText(hot, 'Hotspot ' + h.ssid + '  ' + h.password + '  ' + h.address + ':8080');
+}
+
+/* ---------------------------------------------------------------- camera buttons (2.11.0): only with the Camera
+   service. Cam: live video on or off; Rec: recording on the camera phones on or off (both cameras together). */
+function camButtons(cc) {
+  const cam = $('cambtn'), rec = $('recbtn');
+  cam.hidden = rec.hidden = !cc;
+  if (!cc) return;
+  setText(cam, !cc.stream ? 'Cam off' : cc.live ? 'Cam live' : 'Cam \u2026');
+  cam.classList.toggle('on', !!cc.stream);
+  cam.classList.toggle('live', !!(cc.stream && cc.live));
+  setText(rec, !cc.rec ? 'Rec off' : cc.recording ? '\u25CF Rec' : 'Rec \u2026');
+  rec.classList.toggle('on', !!cc.rec);
+  rec.classList.toggle('live', !!(cc.rec && cc.recording));
+  cam.title = !cc.stream ? 'Live video off: tap to send it' : cc.live ? 'Live video on: tap to stop it' : 'Live video on, waiting for the camera: tap to stop it';
+  rec.title = !cc.rec ? 'Recording off: tap to record on the camera phone' : 'Recording on: tap to stop';
+  cam.dataset.on = cc.stream ? '1' : ''; rec.dataset.on = cc.rec ? '1' : '';
+}
+async function camPress(key) {
+  const btn = key === 'stream' ? $('cambtn') : $('recbtn');
+  const body = {}; body[key] = !btn.dataset.on;
+  btn.disabled = true;
+  try {
+    const j = await (await fetch('api/camctl', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    if (j.camctl) camButtons(j.camctl);
+    else if (j.message && typeof toast === 'function') toast(j.message);
+  } catch (_) { if (typeof toast === 'function') toast('No connection to the controller'); }
+  btn.disabled = false;
+}
+$('cambtn').addEventListener('click', () => camPress('stream'));
+$('recbtn').addEventListener('click', () => camPress('rec'));
+
+/* ---------------------------------------------------------------- theme: one setting for all the car's screens, kept
+   by pidash. It arrives with the data, so a change from the status page, this button or the Waveshare shows everywhere
+   within a second. ?theme=day or ?theme=night in the address fixes it on this one screen (for testing). */
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  const night = t === 'night' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  $('theme').textContent = night ? 'Day' : 'Night';
+}
+const forcedTheme = new URLSearchParams(location.search).get('theme');
+$('theme').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'night' ? 'day' : 'night';
+  applyTheme(next);                                  // at once here; then everywhere through pidash
+  if (!forcedTheme && !new URLSearchParams(location.search).has('demo'))
+    fetch('api/theme', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                         body: JSON.stringify({ theme: next }) }).catch(() => {});
+});
+function followTheme(t) {
+  if (!forcedTheme && (t === 'day' || t === 'night') && document.documentElement.dataset.theme !== t) applyTheme(t);
+}
+
+/* ---------------------------------------------------------------- data */
+function serverGone() {             // pidash itself is not answering: everything is unknown, so all lights red
+  render({ ecu: null, alarms: [], ind: { ecu: false, wifi: false, gps: false, aws: false } });
+}
+function connect() {
+  const es = new EventSource('api/stream');
+  es.onmessage = ev => {
+    lastMsgT = Date.now();
+    let s;
+    try { s = JSON.parse(ev.data); } catch (_) { return; }
+    // pidash restarted (a settings change or an update): load the page again for the new settings and files
+    if (s.run_id && CFG.run_id && s.run_id !== CFG.run_id) { es.close(); location.reload(); return; }
+    if (s.run_id && !CFG.run_id) CFG.run_id = s.run_id;
+    // a dashboard setting changed (gauges, shift lights...): load again to build the new layout
+    if (!PREVIEW && s.cfg_rev && CFG.cfg_rev && s.cfg_rev !== CFG.cfg_rev) { es.close(); location.reload(); return; }
+    if (s.cfg_rev && !CFG.cfg_rev) CFG.cfg_rev = s.cfg_rev;
+    try { if (!PREVIEW) followTheme(s.theme); render(s); } catch (_) {}
+    try { window.rallyAlert(s.alert); } catch (_) {}
+  };
+}
+setInterval(() => { if (Date.now() - lastMsgT > 3000) serverGone(); }, 1000);
+
+/* ?demo runs the screen on made-up data in the browser, with no Pi (for trying layouts). */
+function demo() {
+  const t0 = performance.now();
+  setInterval(() => {
+    const t = (performance.now() - t0) / 1000, u = t % 30, g = Math.min(5, Math.floor(u / 4.8)), p = (u % 4.8) / 4.8;
+    const rpm = u < 24 ? 3600 + 3700 * Math.pow(p, 0.8) : 6400 - 2600 * ((u - 24) / 6);
+    const tps = u < 24 ? 100 : 5, load = tps / 100, pw = 2.2 + 9 * load;
+    const e = { rpm: Math.round(rpm), clt_c: 88 + Math.round(t / 4) % 20, iat_c: 31, afr: +(14.7 - 2.2 * load).toFixed(1),
+      afr_target: +(14.7 - 2.1 * load).toFixed(1), battery_v: 14.1, map_kpa: Math.round(30 + 70 * load), tps_pct: tps,
+      advance_deg: Math.round(12 + 18 * rpm / 7000 - 6 * load), inj_duty_pct: Math.min(100, pw * rpm / 1200),
+      gear: g + 1, vss: 0, engine: { running: true }, status2: { sync: true },
+      launch: { armed: u > 24 && u < 27, hard: u > 27 && u < 28, fault: u > 28 } };
+    const alarms = e.clt_c >= 105 ? [{ key: 'clt', level: 'alarm', text: 'Coolant ' + e.clt_c + ' °C' }]
+      : e.clt_c >= 98 ? [{ key: 'clt', level: 'warn', text: 'Coolant ' + e.clt_c + ' °C' }] : [];
+    lastMsgT = Date.now();
+    render({ ecu: e, alarms, rate_hz: 10, speed: Math.round([5.6, 8.4, 11.1, 13.9, 16.4][g] * rpm / 1000),
+             link: { state: 'ok' }, ind: { ecu: true, wifi: true, gps: true, aws: t % 20 < 15 } });
+  }, 1000 / 15);
+}
+
+const params = new URLSearchParams(location.search);
+/* ?preview: inside the design page. The page sends the layout being designed ({layout, theme, pick}); a click on a
+   gauge tells it which one. Live data as usual, but no reload on setting changes and no crew alert. */
+const PREVIEW = params.has('preview');
+let picked = -1;
+function rebuild() {
+  $('tiles').innerHTML = '';
+  tiles = [];
+  build();
+  tiles.forEach((T, i) => {
+    T.el.classList.toggle('picked', i === picked);
+    if (PREVIEW) T.el.addEventListener('click', () => parent.postMessage({ rallydash: 'pick', index: i }, location.origin));
+  });
+}
+if (PREVIEW) {
+  document.body.classList.add('preview');
+  window.addEventListener('message', ev => {
+    if (ev.origin !== location.origin || !ev.data || ev.data.rallydash !== 'layout') return;
+    const L = ev.data.layout || {};
+    CFG.dash_tiles = L.tiles === 'stock' ? [] : (L.tiles || []);
+    CFG.dash_lamps = L.lamps || [];
+    for (const k of ['show_gear', 'speed_source', 'speed_unit', 'shift_start', 'shift_rpm', 'rev_scale']) if (L[k] !== undefined) CFG[k] = L[k];
+    if (ev.data.theme) applyTheme(ev.data.theme);
+    picked = ev.data.pick ?? -1;
+    rebuild();
+  });
+}
+const start = () => {
+  build();
+  if (PREVIEW) { rebuild(); parent.postMessage({ rallydash: 'ready' }, location.origin); }
+  applyTheme(forcedTheme || CFG.theme || 'night');
+  if (params.has('demo')) { CFG.show_gear = true; CFG.speed_source = 'esp32'; build2(); demo(); } else connect();
+};
+function build2() { document.body.classList.remove('no-gear', 'no-speed'); }
+if (params.has('demo')) start();
+else fetch('api/config').then(r => r.json()).then(c => {
+  CFG = Object.assign(CFG, c);
+  if (CFG.setup_needed && !PREVIEW) { location.replace('/setup'); return; }      // a new phone: set it up first
+  start();
+}).catch(start);
+</script>
+
+<!-- after a possible_off: one big button for the crew, for 60 s -->
+<div id="okbox" style="position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.88);display:none;flex-direction:column;align-items:center;justify-content:center;gap:3vh;font-family:inherit">
+  <div style="color:#ff3b30;font-size:6vh;font-weight:700;text-align:center;letter-spacing:.05em">POSSIBLE OFF SENT TO THE TRACKER</div>
+  <button id="okbtn" type="button" style="width:80vw;height:40vh;font-size:12vh;font-weight:800;background:#1fbf4a;color:#000;border:0;border-radius:3vh;font-family:inherit">WE'RE OK</button>
+  <div id="okleft" style="color:#ccc;font-size:4vh"></div>
+</div>
+<script>
+(function () {
+  const box = document.getElementById('okbox'), left = document.getElementById('okleft');
+  let ref = null, gone = null;
+  window.rallyAlert = a => {
+    if (new URLSearchParams(location.search).has('preview')) a = null;
+    if (a && a.ref_ms === gone) a = null;
+    box.style.display = a ? 'flex' : 'none';
+    if (a) { ref = a.ref_ms; left.textContent = 'Shown for ' + a.left_s + ' s more'; }
+  };
+  document.getElementById('okbtn').onclick = () => {
+    gone = ref; box.style.display = 'none';
+    fetch('api/crew_ok', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => { gone = null; });
+  };
+})();
+
+/* paired with the controller? If this device's pairing is removed, go to the pairing page rather than show nothing */
+setInterval(async () => {
+  try {
+    const j = await (await fetch('/api/pair/hello', { cache: 'no-store' })).json();
+    if (j && j.paired === false) location.replace('/pair?next=' + encodeURIComponent(location.pathname + location.search));
+  } catch (_) {}
+}, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+package android.net; public abstract class Uri { public abstract String getHost(); public abstract int getPort(); public abstract String getPath(); public String getScheme(){return null;} public static Uri parse(String s){return null;} public static String encode(String s){return s;} public String getLastPathSegment(){return null;} public String getQueryParameter(String k){return null;} public abstract Builder buildUpon();
+ public static final class Builder { public Builder encodedAuthority(String a){return this;} public Uri build(){return null;} } }

@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'uk.co.rallytracker.dash'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'uk.co.rallytracker.dash'
+        minSdk 26              // Android 8.0
+        targetSdk 35
+        versionCode 63
+        versionName '2.17.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug      // unless there's a RallyDash release key: signing.gradle
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+apply from: rootProject.file('signing.gradle')
+
+dependencies {
+    implementation project(':shared')
+    implementation 'com.github.mik3y:usb-serial-for-android:3.8.0'
+}

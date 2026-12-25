@@ -1,0 +1,1 @@
+package com.serenegiant.usb; public class Size { public int type, width, height, fps; public Size(int t, int w, int h, int f, java.util.List<Integer> l){} }

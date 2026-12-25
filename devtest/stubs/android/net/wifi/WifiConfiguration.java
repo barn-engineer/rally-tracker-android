@@ -1,0 +1,1 @@
+package android.net.wifi; @Deprecated public class WifiConfiguration { public String SSID, preSharedKey; public java.util.BitSet allowedKeyManagement=new java.util.BitSet(); public static class KeyMgmt { public static final int NONE=0; } }

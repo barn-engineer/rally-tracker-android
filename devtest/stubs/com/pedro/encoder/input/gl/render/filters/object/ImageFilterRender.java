@@ -1,0 +1,1 @@
+package com.pedro.encoder.input.gl.render.filters.object; public class ImageFilterRender extends BaseObjectFilterRender { public final void setImage(android.graphics.Bitmap b){} }

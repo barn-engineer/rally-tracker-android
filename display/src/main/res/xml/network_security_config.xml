@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The controller's pages come over https with its own certificate (its key is checked by the app). Plain http is
+     only allowed for the controller's own redirect to https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

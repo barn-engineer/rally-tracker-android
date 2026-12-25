@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- installing its own updates (and other RallyDash apps) from the controller: Android asks each time -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- kiosk mode: joining the controller's Wi-Fi from the app (allowed for the device owner) -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <application>
+        <!-- hands a downloaded app (cache/apks) to Android's installer -->
+        <provider
+            android:name="uk.co.rallytracker.dash.net.ApkInstall$Provider"
+            android:authorities="${applicationId}.apks"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- kiosk mode (2.15.0): what lets the app be the tablet's device owner, set once with adb -->
+        <receiver
+            android:name="uk.co.rallytracker.dash.display.KioskAdmin"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/kiosk_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+        <!-- a silent update's result -->
+        <receiver android:name="uk.co.rallytracker.dash.display.KioskAdmin$Installed" android:exported="false" />
+        <!-- back to the screen after an update, in kiosk mode -->
+        <receiver android:name="uk.co.rallytracker.dash.display.KioskAdmin$Updated" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

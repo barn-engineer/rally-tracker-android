@@ -1,0 +1,3 @@
+package android.graphics; public class Paint { public static final int ANTI_ALIAS_FLAG=1; public enum Style { FILL, STROKE } public enum Align { LEFT, CENTER, RIGHT }
+ public Paint(int f){} public void setStyle(Style s){} public void setColor(int c){} public void setTextSize(float s){} public Typeface setTypeface(Typeface t){return t;}
+ public void setTextAlign(Align a){} public float measureText(String s){return 0;} public void setStrokeWidth(float w){} }

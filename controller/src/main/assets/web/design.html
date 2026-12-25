@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RallyDash dashboard design</title>
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909;
+  --ok: #3FC65F; --bad: #FF5A4E; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 500 17px/1.35 "Barlow Condensed", "Arial Narrow", sans-serif; font-variant-numeric: tabular-nums;
+  display: grid; grid-template-rows: auto 1fr; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-bottom: 2px solid var(--rule); }
+h1 { font-size: 24px; font-weight: 600; margin: 0; }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .06em; }
+.state { padding: 0 8px; border: 2px solid currentColor; text-transform: uppercase; font-size: 14px; }
+.state.ok { color: var(--ok); } .state.changed { color: var(--ink); }
+header .grow { flex: 1; }
+a { color: var(--ink); font-weight: 600; }
+.muted { color: var(--muted); }
+button, input, select { font: inherit; color: var(--ink); background: var(--bg); }
+button { border: 2px solid var(--rule); padding: 4px 14px; cursor: pointer; min-height: 38px; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+button.small { min-height: 30px; padding: 0 8px; }
+input, select { border: 2px solid var(--rule); padding: 3px 6px; min-height: 34px; }
+input[type=checkbox] { width: 22px; height: 22px; min-height: 0; accent-color: var(--ink); vertical-align: middle; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 480px; min-height: 0; }
+@media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+.stage { display: grid; grid-template-rows: auto 1fr; gap: 10px; padding: 12px 16px; min-height: 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.frame { position: relative; min-height: 0; overflow: hidden; display: flex; align-items: flex-start; justify-content: center; }
+.frame .box { transform-origin: top left; border: 2px solid var(--rule); background: #000; }
+.frame iframe { border: 0; display: block; }
+aside { border-left: 2px solid var(--rule); overflow: auto; padding: 12px 16px 40px; background: var(--surface); }
+section { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.seg { display: inline-flex; }
+.seg button { min-width: 48px; }
+.seg button + button { border-left: 0; }
+.seg button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+ol.gauges { list-style: none; margin: 8px 0 0; padding: 0; }
+ol.gauges li { display: grid; grid-template-columns: 16px 22px 1fr 56px 56px auto; gap: 6px; align-items: center;
+  padding: 4px; border: 2px solid transparent; }
+ol.gauges li.picked { border-color: var(--ink); background: var(--panel); }
+ol.gauges li.over { border-top-color: var(--ink); }
+ol.gauges .grip { cursor: grab; color: var(--muted); text-align: center; user-select: none; }
+ol.gauges .n { color: var(--muted); text-align: right; }
+ol.gauges select, ol.gauges input { width: 100%; min-width: 0; }
+ol.gauges .mv { display: flex; gap: 2px; }
+ol.lamps { list-style: none; margin: 8px 0 0; padding: 0; }
+ol.lamps li { display: grid; grid-template-columns: 1fr 130px auto; gap: 6px; align-items: center; padding: 3px 4px; }
+ol.lamps select, ol.lamps input { width: 100%; min-width: 0; }
+.heads { display: grid; grid-template-columns: 16px 22px 1fr 56px 56px 66px; gap: 6px; color: var(--muted); font-size: 14px; padding: 0 4px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.grid2 label { display: grid; gap: 2px; color: var(--muted); font-size: 15px; }
+.grid2 label input, .grid2 label select { color: var(--ink); }
+table.lib { width: 100%; border-collapse: collapse; margin-top: 6px; }
+table.lib td { padding: 4px 4px; border-top: 1px solid var(--rule); vertical-align: middle; }
+table.lib td.act { text-align: right; white-space: nowrap; }
+table.lib td.act button { margin-left: 4px; }
+.row { display: flex; gap: 8px; margin-top: 8px; }
+.row input { flex: 1; min-width: 0; }
+#msg { min-height: 1.4em; }
+#msg.bad { color: var(--bad); font-weight: 600; }
+.pick-hint { font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dashboard design</h1>
+  <span class="muted" id="car"></span>
+  <span id="state" class="state">…</span>
+  <span id="msg" role="status" aria-live="polite"></span>
+  <span class="grow"></span>
+  <button type="button" class="primary" id="apply">Put on the car</button>
+  <button type="button" id="undo">Undo changes</button>
+  <button type="button" id="stock">Back to stock</button>
+  <a href="/settings">Settings</a>
+</header>
+<main>
+  <div class="stage">
+    <div class="bar">
+      <label>Screen <select id="size">
+        <option value="800x480">800 × 480 (7-inch, Waveshare)</option>
+        <option value="1280x800">1280 × 800 (8-10 inch tablet)</option>
+        <option value="1920x1200">1920 × 1200 (11-inch tablet)</option>
+        <option value="915x412">915 × 412 (phone, landscape)</option>
+        <option value="412x915">412 × 915 (phone, upright)</option>
+      </select></label>
+      <span class="seg" role="group" aria-label="Theme"><button type="button" id="th-night" aria-pressed="true">Night</button><button type="button" id="th-day" aria-pressed="false">Day</button></span>
+      <span class="muted pick-hint">Live data from the car. Click a gauge to edit it.</span>
+    </div>
+    <div class="frame" id="frame"><div class="box" id="box"><iframe id="pv" title="Dashboard preview" src="/?preview=1"></iframe></div></div>
+  </div>
+  <aside>
+    <section>
+      <h2>Gauges <span class="muted" id="mode" style="text-transform:none;letter-spacing:0;font-weight:500"></span></h2>
+      <div class="bar"><span class="muted">How many</span>
+        <span class="seg" role="group" aria-label="How many gauges"><button type="button" data-n="4">4</button><button type="button" data-n="8">8</button><button type="button" data-n="12">12</button></span></div>
+      <label class="muted" style="display:flex;gap:8px;align-items:center;font-size:15px;margin-top:6px"><input type="checkbox" id="showAll"> Show values other cars have (for a layout to share)</label>
+      <div class="heads" style="margin-top:8px"><span></span><span></span><span>Shows</span><span>Warn at</span><span>Alarm at</span><span></span></div>
+      <ol class="gauges" id="gauges"></ol>
+      <p class="muted" style="font-size:15px;margin:6px 0 0">Four to a row, in this order: drag ≡ or use ▲▼. Limits are optional:
+        at or above, or at or below for battery and fuel level, either way for g, trims and yaw.</p>
+    </section>
+    <section>
+      <h2>Status lights</h2>
+      <p class="muted" style="font-size:15px;margin:0">A row of lights under the gauges, from the Speeduino's status bits (sync, WUE,
+        DFCO, fan, clutch, the programmable outputs…). Give a light your own name, such as <i>LAMBDA PWR</i> for an output.</p>
+      <p class="muted" id="lampNote" style="font-size:15px;margin:6px 0 0" hidden>This car's engine data isn't from a Speeduino, so there are no status bits to show.</p>
+      <ol class="lamps" id="lamps"></ol>
+      <div class="row"><button type="button" id="addLamp">Add a light</button></div>
+    </section>
+    <section>
+      <h2>Top row</h2>
+      <div class="grid2">
+        <label>Speed shown <select id="speed_source"><option value="gps">GPS</option><option value="vss">Speeduino VSS</option><option value="none">None</option></select></label>
+        <label>Speed unit <select id="speed_unit"><option>mph</option><option>km/h</option></select></label>
+        <label>Shift lights from (rpm) <input id="shift_start" type="number" step="100"></label>
+        <label>Shift now (rpm) <input id="shift_rpm" type="number" step="100"></label>
+        <label>Rev strip full scale (rpm) <input id="rev_scale" type="number" step="500"></label>
+        <label style="align-self:end;display:flex;gap:8px;align-items:center;color:var(--ink)"><input id="show_gear" type="checkbox"> Show the gear</label>
+      </div>
+    </section>
+    <section>
+      <h2>Saved on this device</h2>
+      <table class="lib" id="local"></table>
+      <div class="row"><input id="saveName" placeholder="Name, e.g. Micra gravel" maxlength="40"><button type="button" id="saveAs">Save as</button></div>
+    </section>
+    <section>
+      <h2>Shared library (online)</h2>
+      <p class="muted" id="libNote" style="margin:0;font-size:15px">Layouts every car and the web app can use.</p>
+      <table class="lib" id="library"></table>
+      <div class="row"><button type="button" id="libRefresh">Refresh</button></div>
+    </section>
+  </aside>
+</main>
+
+<script src="fields.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[c]);
+const F = window.RallyFields;
+const TOP = ['show_gear', 'speed_source', 'speed_unit', 'shift_start', 'shift_rpm', 'rev_scale'];
+let onCar = null;            // the layout on the car's screens
+let L = null;                // the layout being designed: {tiles: 'stock' | [{f, warn, alarm}], ...top row}
+let picked = -1, theme = 'night', pin = '', ready = false, source = 'speeduino', showAll = false;
+const SOURCE_NAME = { speeduino: 'Speeduino', obd: 'OBD-II', none: 'no engine data', any: 'any car' };
+
+function msg(t, bad) { $('msg').textContent = t || ''; $('msg').className = bad ? 'bad' : ''; }
+const stockRows = () => F.stockFor(source).map(f => ({ f, warn: null, alarm: null }));
+const rows = () => (L.tiles === 'stock' ? stockRows() : L.tiles);
+const norm = l => JSON.stringify(Object.assign({ tiles: l.tiles, lamps: (l.lamps || []).map(x => ({ f: x.f, label: x.label || undefined })) },
+  Object.fromEntries(TOP.map(k => [k, l[k]]))));
+
+async function post(path, body) {
+  for (let tries = 0; tries < 4; tries++) {
+    let r, j;
+    try {
+      r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { pin })) });
+      j = await r.json();
+    } catch (_) { return { ok: false, message: 'No answer from the controller' }; }
+    if (r.status === 403 && /PIN/.test(j.message || '') && !/^Settings can only be changed/.test(j.message || '') && !/locked|wait/i.test(j.message || '')) {
+      const p = prompt(tries === 0 ? 'Changing the car from another device needs the admin PIN:' : (j.message || 'Wrong PIN') + '. Admin PIN:');
+      if (p === null) return { ok: false, message: 'Not done' };
+      pin = p;
+      continue;
+    }
+    return Object.assign({ ok: r.ok }, j);
+  }
+  return { ok: false, message: 'Wrong PIN' };
+}
+
+// ------------------------------------------------------------ the preview
+function sendPreview() {
+  if (!ready) return;
+  $('pv').contentWindow.postMessage({ rallydash: 'layout', layout: L, theme, pick: picked }, location.origin);
+}
+function fit() {
+  const [w, h] = $('size').value.split('x').map(Number);
+  const pv = $('pv'), box = $('box'), fr = $('frame');
+  pv.style.width = w + 'px'; pv.style.height = h + 'px';
+  const k = Math.min(1.6, (fr.clientWidth - 4) / (w + 4), (fr.clientHeight - 4) / (h + 4));
+  box.style.transform = 'scale(' + k + ')';
+  box.style.width = (w + 4) + 'px'; box.style.height = (h + 4) + 'px';
+  box.style.marginRight = (-(w + 4) * (1 - k)) + 'px'; box.style.marginBottom = (-(h + 4) * (1 - k)) + 'px';
+}
+window.addEventListener('resize', fit);
+$('size').onchange = fit;
+window.addEventListener('message', ev => {
+  if (ev.origin !== location.origin || !ev.data) return;
+  if (ev.data.rallydash === 'ready') { ready = true; sendPreview(); }
+  if (ev.data.rallydash === 'pick') { picked = ev.data.index; draw(); sendPreview(); const s = document.querySelector('#gauges li.picked select'); if (s) s.focus(); }
+});
+function setTheme(t) {
+  theme = t;
+  $('th-night').setAttribute('aria-pressed', t === 'night'); $('th-day').setAttribute('aria-pressed', t === 'day');
+  sendPreview();
+}
+$('th-night').onclick = () => setTheme('night');
+$('th-day').onclick = () => setTheme('day');
+
+// ------------------------------------------------------------ the editor
+/* The values this car has (all of them with "Show values other cars have"); one it lacks stays listed if chosen. */
+function options(list, sel, text) {
+  const groups = {};
+  list.forEach(f => { (groups[f.group] = groups[f.group] || []).push(f); });
+  return Object.keys(groups).map(g => {
+    const opts = groups[g].filter(f => showAll || F.has(f, source) || f.id === sel);
+    return opts.length ? '<optgroup label="' + esc(g) + '">' + opts.map(f => '<option value="' + f.id + '"' + (f.id === sel ? ' selected' : '') + '>' +
+      esc(text(f)) + (F.has(f, source) ? '' : ' (not on this car)') + '</option>').join('') + '</optgroup>' : '';
+  }).join('');
+}
+const fieldOptions = sel => options(F.FIELDS, sel, f => f.label + (f.unit ? ' (' + f.unit + ')' : ''));
+const lampOptions = sel => options(F.LAMPS, sel, l => l.label);
+function draw() {
+  const R = rows();
+  $('mode').textContent = L.tiles === 'stock' ? '· stock for ' + SOURCE_NAME[source] : '· custom';
+  $('car').textContent = 'This car: ' + SOURCE_NAME[source];
+  $('lampNote').hidden = source === 'speeduino' || showAll;
+  document.querySelectorAll('[data-n]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === R.length));
+  $('gauges').innerHTML = R.map((t, i) => '<li draggable="true" data-i="' + i + '"' + (i === picked ? ' class="picked"' : '') + '>' +
+    '<span class="grip" title="Drag to move">≡</span><span class="n">' + (i + 1) + '</span>' +
+    '<select data-p="f" aria-label="Gauge ' + (i + 1) + ' shows">' + fieldOptions(t.f) + '</select>' +
+    '<input data-p="warn" type="number" step="any" aria-label="Gauge ' + (i + 1) + ' warn at" value="' + (t.warn ?? '') + '">' +
+    '<input data-p="alarm" type="number" step="any" aria-label="Gauge ' + (i + 1) + ' alarm at" value="' + (t.alarm ?? '') + '">' +
+    '<span class="mv"><button type="button" class="small" data-mv="-1" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+    '<button type="button" class="small" data-mv="1" aria-label="Move down"' + (i === R.length - 1 ? ' disabled' : '') + '>▼</button></span></li>').join('');
+  const LL = L.lamps || [];
+  $('lamps').innerHTML = LL.map((t, i) => '<li data-i="' + i + '"><select data-p="f" aria-label="Light ' + (i + 1) + '">' + lampOptions(t.f) + '</select>' +
+    '<input data-p="label" maxlength="16" placeholder="' + esc((F.lampById[t.f] || {}).label || '') + '" value="' + esc(t.label || '') + '" aria-label="Light ' + (i + 1) + ' name">' +
+    '<span class="mv"><button type="button" class="small" data-lmv="-1" aria-label="Move left"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+    '<button type="button" class="small" data-lmv="1" aria-label="Move right"' + (i === LL.length - 1 ? ' disabled' : '') + '>▼</button>' +
+    '<button type="button" class="small" data-ldel="1" aria-label="Remove">✕</button></span></li>').join('');
+  $('addLamp').disabled = LL.length >= 12 || (source !== 'speeduino' && !showAll);
+  for (const k of TOP) {
+    const el = $(k);
+    if (el.type === 'checkbox') el.checked = !!L[k]; else el.value = L[k] ?? '';
+  }
+  const changed = onCar && norm(L) !== norm(onCar);
+  $('state').textContent = changed ? 'Changed: not on the car yet' : 'As on the car';
+  $('state').className = 'state ' + (changed ? 'changed' : 'ok');
+  $('apply').disabled = !changed; $('undo').disabled = !changed;
+}
+function edit(fn) {
+  if (L.tiles === 'stock') L.tiles = stockRows();
+  fn(L.tiles);
+  draw(); sendPreview();
+}
+$('showAll').onchange = () => { showAll = $('showAll').checked; draw(); };
+$('gauges').addEventListener('change', ev => {
+  const li = ev.target.closest('li'), p = ev.target.dataset.p;
+  if (!li || !p) return;
+  const i = +li.dataset.i, v = ev.target.value;
+  edit(T => { T[i][p] = p === 'f' ? v : (v === '' ? null : +v); });
+});
+$('gauges').addEventListener('focusin', ev => {
+  const li = ev.target.closest('li');
+  if (li && +li.dataset.i !== picked) { picked = +li.dataset.i; document.querySelectorAll('#gauges li').forEach(x => x.classList.toggle('picked', x === li)); sendPreview(); }
+});
+$('gauges').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-mv]');
+  if (!b) return;
+  const i = +b.closest('li').dataset.i, j = i + +b.dataset.mv;
+  edit(T => { [T[i], T[j]] = [T[j], T[i]]; });
+  picked = j; draw(); sendPreview();
+});
+let dragFrom = -1;
+$('gauges').addEventListener('dragstart', ev => { const li = ev.target.closest('li'); dragFrom = +li.dataset.i; ev.dataTransfer.effectAllowed = 'move'; });
+$('gauges').addEventListener('dragover', ev => { const li = ev.target.closest('li'); if (!li) return; ev.preventDefault();
+  document.querySelectorAll('#gauges li').forEach(x => x.classList.toggle('over', x === li)); });
+$('gauges').addEventListener('drop', ev => {
+  ev.preventDefault();
+  const li = ev.target.closest('li');
+  if (!li || dragFrom < 0) return;
+  const to = +li.dataset.i, from = dragFrom;
+  dragFrom = -1;
+  if (to === from) { draw(); return; }
+  edit(T => { const [x] = T.splice(from, 1); T.splice(to, 0, x); });
+  picked = to; draw(); sendPreview();
+});
+$('gauges').addEventListener('dragend', () => document.querySelectorAll('#gauges li').forEach(x => x.classList.remove('over')));
+document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+  const n = +b.dataset.n;
+  edit(T => {
+    const extra = F.stockFor(source).concat(F.FIELDS.filter(f => F.has(f, source)).map(f => f.id))
+      .filter((id, k, a) => a.indexOf(id) === k && !T.some(t => t.f === id));
+    if (T.length > n) T.length = n;
+    while (T.length < n) T.push({ f: extra.shift(), warn: null, alarm: null });
+  });
+  if (picked >= n) picked = -1;
+});
+function editLamps(fn) { L.lamps = (L.lamps || []).slice(); fn(L.lamps); draw(); sendPreview(); }
+$('addLamp').onclick = () => editLamps(A => {
+  const next = ['sync', 'wue', 'ase', 'dfco', 'fan', 'clutch', 'out1', 'rev_limit', 'running', 'cranking', 'idle', 'error'].find(id => !A.some(t => t.f === id)) || 'running';
+  A.push({ f: next });
+});
+$('lamps').addEventListener('change', ev => {
+  const li = ev.target.closest('li'), p = ev.target.dataset.p;
+  if (!li || !p) return;
+  const i = +li.dataset.i, v = ev.target.value.trim();
+  editLamps(A => { A[i] = Object.assign({}, A[i]); if (p === 'f') A[i].f = v; else if (v) A[i].label = v.toUpperCase(); else delete A[i].label; });
+});
+$('lamps').addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  const i = +b.closest('li').dataset.i;
+  if (b.dataset.ldel) editLamps(A => A.splice(i, 1));
+  else if (b.dataset.lmv) { const j = i + +b.dataset.lmv; editLamps(A => { [A[i], A[j]] = [A[j], A[i]]; }); }
+});
+for (const k of TOP) $(k).addEventListener('change', () => {
+  const el = $(k);
+  L[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : +el.value) : el.value;
+  draw(); sendPreview();
+});
+
+// ------------------------------------------------------------ the car
+async function load() {
+  try {
+    const j = await (await fetch('api/layouts')).json();
+    onCar = j.current;
+    source = j.source || 'speeduino';
+    if (!L) L = JSON.parse(JSON.stringify(onCar));
+    theme = document.documentElement.dataset.theme;
+    drawLocal(j.local);
+    $('libNote').textContent = j.library ? 'Layouts every car and the web app can use.'
+      : 'Needs log upload set up (Settings → Log upload: bucket and certificates).';
+    $('libRefresh').disabled = !j.library;
+    draw(); sendPreview();
+    if (j.library) libList();
+  } catch (_) { msg('No answer from the controller', true); }
+}
+$('apply').onclick = async () => {
+  msg('Putting it on the car…');
+  const j = await post('api/layouts', { action: 'apply', layout: L });
+  if (!j.ok) return msg(j.message, true);
+  onCar = j.current; L = JSON.parse(JSON.stringify(onCar));
+  msg(j.message); draw(); sendPreview();
+};
+$('undo').onclick = () => { L = JSON.parse(JSON.stringify(onCar)); picked = -1; msg(''); draw(); sendPreview(); };
+$('stock').onclick = () => { L.tiles = 'stock'; picked = -1; msg('Stock gauges: Put on the car to use them'); draw(); sendPreview(); };
+
+// ------------------------------------------------------------ saved layouts
+function drawLocal(list) {
+  $('local').innerHTML = list.length ? list.map(l => '<tr><td>' + esc(l.name) + ' <span class="muted">· ' +
+    (l.builtin ? 'built in, ' + l.gauges + ' gauges' : l.gauges === 'stock' ? 'stock' : l.gauges + ' gauges') + '</span>' +
+    (l.about ? '<br><span class="muted" style="font-size:14px">' + esc(l.about) + '</span>' : '') + '</td><td class="act">' +
+    '<button type="button" class="small" data-load="' + esc(l.name) + '">Load</button>' +
+    (l.builtin ? '' : '<button type="button" class="small" data-share="' + esc(l.name) + '">Share</button>' +
+    '<button type="button" class="small" data-del="' + esc(l.name) + '">Delete</button>') + '</td></tr>').join('')
+    : '<tr><td class="muted">None yet: name this layout below and Save as.</td></tr>';
+}
+$('saveAs').onclick = async () => {
+  const name = $('saveName').value.trim();
+  if (!name) { $('saveName').focus(); return msg('Give it a name first', true); }
+  const j = await post('api/layouts', { action: 'save', name, layout: L });
+  if (!j.ok) return msg(j.message, true);
+  drawLocal(j.local); msg(j.message);
+};
+$('local').addEventListener('click', async ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.load) {
+    const j = await (await fetch('api/layouts/get?name=' + encodeURIComponent(b.dataset.load))).json();
+    if (!j.ok) return msg(j.message, true);
+    L = j.layout; picked = -1; $('saveName').value = b.dataset.load;
+    msg('Loaded ' + b.dataset.load + ': Put on the car to use it'); draw(); sendPreview();
+  } else if (b.dataset.del) {
+    if (!confirm('Delete ' + b.dataset.del + ' from this device?')) return;
+    const j = await post('api/layouts', { action: 'delete', name: b.dataset.del });
+    if (!j.ok) return msg(j.message, true);
+    drawLocal(j.local); msg(j.message);
+  } else if (b.dataset.share) {
+    msg('Sharing ' + b.dataset.share + '…');
+    const j = await post('api/layouts', { action: 'upload', name: b.dataset.share });
+    if (!j.ok) return msg(j.message, true);
+    msg(j.message); libList();
+  }
+});
+
+// ------------------------------------------------------------ the shared library
+async function libList() {
+  $('library').innerHTML = '<tr><td class="muted">Looking…</td></tr>';
+  let j;
+  try { j = await (await fetch('api/layouts/library')).json(); } catch (_) { j = { ok: false, message: 'No answer from the controller' }; }
+  if (!j.ok) { $('library').innerHTML = '<tr><td class="muted">' + esc(j.message) + '</td></tr>'; return; }
+  const fits = l => l.source === source || l.source === 'any';
+  j.items.sort((a, b) => (fits(b) - fits(a)) || a.name.localeCompare(b.name));
+  $('library').innerHTML = j.items.length ? j.items.map(l => '<tr><td>' + esc(l.name) + ' <span class="muted">· ' +
+    esc(SOURCE_NAME[l.source] || l.source) + (fits(l) ? '' : ' (not this kind of car)') + '</span></td><td class="act">' +
+    '<button type="button" class="small" data-get="' + esc(l.name) + '" data-src="' + esc(l.source) + '">Download</button>' +
+    '<button type="button" class="small" data-unshare="' + esc(l.name) + '" data-src="' + esc(l.source) + '">Remove</button></td></tr>').join('')
+    : '<tr><td class="muted">Empty: Share a saved layout to add it.</td></tr>';
+}
+$('libRefresh').onclick = libList;
+$('library').addEventListener('click', async ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.get) {
+    if (b.dataset.src !== source && b.dataset.src !== 'any' &&
+        !confirm(b.dataset.get + ' was made for a car with ' + (SOURCE_NAME[b.dataset.src] || b.dataset.src) + '. This car has ' +
+                 SOURCE_NAME[source] + ', so some gauges may stay unlit. Download it anyway?')) return;
+    msg('Downloading ' + b.dataset.get + '…');
+    const j = await post('api/layouts', { action: 'download', name: b.dataset.get, source: b.dataset.src });
+    if (!j.ok) return msg(j.message, true);
+    drawLocal(j.local); L = j.layout; picked = -1; $('saveName').value = b.dataset.get;
+    msg(j.message + ': saved on this device and loaded. Put on the car to use it.'); draw(); sendPreview();
+  } else if (b.dataset.unshare) {
+    if (!confirm('Remove ' + b.dataset.unshare + ' from the shared library? Copies saved on devices stay.')) return;
+    const j = await post('api/layouts', { action: 'unshare', name: b.dataset.unshare, source: b.dataset.src });
+    if (!j.ok) return msg(j.message, true);
+    msg(j.message); libList();
+  }
+});
+
+fit();
+load();
+
+/* paired with the controller? If this device's pairing is removed, go to the pairing page rather than show nothing */
+setInterval(async () => {
+  try {
+    const j = await (await fetch('/api/pair/hello', { cache: 'no-store' })).json();
+    if (j && j.paired === false) location.replace('/pair?next=' + encodeURIComponent(location.pathname + location.search));
+  } catch (_) {}
+}, 15000);
+</script>
+</body>
+</html>

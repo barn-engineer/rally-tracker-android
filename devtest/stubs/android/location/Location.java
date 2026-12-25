@@ -1,0 +1,2 @@
+package android.location; public class Location { public long getTime(){return 0;} public double getLatitude(){return 0;} public double getLongitude(){return 0;} public boolean hasSpeed(){return false;} public float getSpeed(){return 0;}
+ public boolean hasBearing(){return false;} public float getBearing(){return 0;} public boolean hasAltitude(){return false;} public double getAltitude(){return 0;} public boolean hasAccuracy(){return false;} public float getAccuracy(){return 0;} }

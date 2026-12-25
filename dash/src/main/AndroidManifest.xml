@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:label="RallyDash Dash"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/Theme.RallyDash">
+
+        <activity
+            android:name="uk.co.rallytracker.dash.display.DisplayActivity"
+            android:label="RallyDash Dash"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:lockTaskMode="if_whitelisted"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|smallestScreenSize">
+            <meta-data android:name="page" android:value="dash" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- kiosk mode (2.15.0): the app as the tablet's home screen. Off unless kiosk mode is on (Kiosk.apply) -->
+        <activity-alias
+            android:name="uk.co.rallytracker.dash.display.KioskHome"
+            android:targetActivity="uk.co.rallytracker.dash.display.DisplayActivity"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data android:name="page" android:value="dash" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

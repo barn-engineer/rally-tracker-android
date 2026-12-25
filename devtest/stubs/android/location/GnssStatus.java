@@ -1,0 +1,1 @@
+package android.location; public final class GnssStatus { public int getSatelliteCount(){return 0;} public boolean usedInFix(int i){return false;} public static abstract class Callback { public void onSatelliteStatusChanged(GnssStatus s){} } }

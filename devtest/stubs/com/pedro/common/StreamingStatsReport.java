@@ -1,0 +1,1 @@
+package com.pedro.common; public final class StreamingStatsReport { public long getSmoothedBitrate(){return 0;} public long getQueueBytesOut(){return 0;} }

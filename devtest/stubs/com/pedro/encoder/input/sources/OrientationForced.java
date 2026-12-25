@@ -1,0 +1,1 @@
+package com.pedro.encoder.input.sources; public enum OrientationForced { PORTRAIT, LANDSCAPE, NONE }

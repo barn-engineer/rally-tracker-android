@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Set up RallyDash</title>
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909;
+  --ok: #3FC65F; --bad: #FF5A4E; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 500 19px/1.4 "Barlow Condensed", "Arial Narrow", sans-serif; font-variant-numeric: tabular-nums; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 16px 16px 60px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; border-bottom: 2px solid var(--rule); padding-bottom: 10px; }
+h1 { font-size: 28px; font-weight: 600; margin: 0; }
+h2 { font-size: 22px; font-weight: 600; margin: 18px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+header a { margin-left: auto; }
+a { color: var(--ink); font-weight: 600; }
+.muted { color: var(--muted); }
+.steps { display: flex; gap: 6px; margin: 12px 0 4px; flex-wrap: wrap; }
+.steps span { padding: 0 10px; border: 2px solid var(--rule); color: var(--muted); font-size: 16px; }
+.steps span.on { border-color: var(--ink); color: var(--bg); background: var(--ink); font-weight: 600; }
+.steps span.done { border-color: var(--ink); color: var(--ink); }
+button, input, select { font: inherit; color: var(--ink); background: var(--bg); }
+button { border: 2px solid var(--rule); padding: 6px 18px; cursor: pointer; min-height: 48px; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+input, select { border: 2px solid var(--rule); padding: 6px 8px; min-height: 44px; width: 100%; }
+input[type=checkbox], input[type=radio] { width: 24px; height: 24px; min-height: 0; accent-color: var(--ink); flex: none; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.choice { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 2px solid var(--rule); margin: 8px 0; cursor: pointer; }
+.choice.sel { border-color: var(--ink); background: var(--panel); }
+.choice small { display: block; color: var(--muted); font-size: 16px; }
+.field { margin: 10px 0; } .field label { display: block; color: var(--muted); font-size: 16px; }
+.live { margin: 12px 0; padding: 10px 12px; background: var(--surface); border-left: 4px solid var(--rule); min-height: 52px; }
+.live.ok { border-left-color: var(--ok); } .live.bad { border-left-color: var(--bad); }
+.live b { font-weight: 600; }
+.nav { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+.nav .grow { flex: 1; }
+#msg { min-height: 1.4em; margin-top: 8px; } #msg.bad { color: var(--bad); font-weight: 600; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
+dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+section[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Set up RallyDash</h1><span class="muted" id="ver"></span><a href="#" id="skip">Skip: set it up later</a>
+  <a href="#" id="apphome" hidden>Back to the dashboard</a></header>
+<div class="steps" id="steps"></div>
+
+<!-- 1 -->
+<section data-step="car">
+  <h2>1. Which car is this?</h2>
+  <div class="live" id="carNow"></div>
+  <details id="regAgain" hidden style="margin-top:10px"><summary class="muted">Make it a different car</summary>
+    <p class="muted">Only to move this phone to another car: enter that car's registration code (My cars › <i>Replacement controller</i>).</p>
+  </details>
+  <div id="regBox">
+    <p id="regIntro">On <b>account.rally-tracker.co.uk</b>, add the car, choose its services and check out, then <i>My cars › Set up the
+      controller</i>: open its link on this phone, or enter the <b>registration code</b> it shows here. This controller then gets the
+      car's identity from RallyDash by itself (it needs internet, through the car's Wi-Fi).</p>
+    <div class="field"><label for="regcode">Registration code</label><input id="regcode" autocomplete="off" spellcheck="false"
+      placeholder="ABCD-EFGH-JKMN" style="text-transform:uppercase;letter-spacing:.08em"></div>
+    <div class="nav"><button type="button" class="primary" id="register">Register this car</button></div>
+  </div>
+  <details id="fileWay" style="margin-top:14px"><summary class="muted">Or: the car's file from aws\new-vehicle.ps1</summary>
+    <p class="muted">The older way: the file made on the PC (for example <i>Secrets-Micra-K11.h</i>). Delete it once imported.</p>
+    <div class="field"><label for="secrets">The car's file</label><input type="file" id="secrets" accept=".h,.txt,.pem,text/plain"></div>
+  </details>
+  <div id="s3Extra" hidden>
+    <p class="muted" style="margin:10px 0 0">This file is from before the backup was added. For log upload and backups, enter what
+      aws\setup-log-upload.ps1 printed (or skip: you can do it later in Settings → Log upload).</p>
+    <div class="field"><label for="s3_bucket">Log bucket</label><input id="s3_bucket" placeholder="rallydash-logs-123456789012"></div>
+    <div class="field"><label for="cred_host">Credentials endpoint</label><input id="cred_host" placeholder="xxxx.credentials.iot.eu-west-1.amazonaws.com"></div>
+    <button type="button" id="s3Save">Save these</button>
+  </div>
+  <div id="restoreBox" hidden>
+    <h2>This car has a saved setup</h2>
+    <p id="restoreText"></p>
+    <div class="nav"><button type="button" class="primary" id="restore">Restore it</button>
+      <select id="restoreWhich" style="width:auto"></select></div>
+    <p class="muted">Restoring brings back the dash, its layouts, the engine link and adapter, GPS, limits and options. The motion
+      sensors calibrate themselves again in this phone's holder. Or carry on to set it up from scratch.</p>
+  </div>
+</section>
+
+<!-- 2 -->
+<section data-step="engine" hidden>
+  <h2>2. Engine data</h2>
+  <div id="linkChoices"></div>
+  <div class="field" id="devBox" hidden><label for="dev" id="devLabel">Device</label><select id="dev"></select>
+    <p class="muted" id="devNote" style="margin:4px 0 0"></p></div>
+  <button type="button" id="linkSave">Use this and test it</button>
+  <div class="live" id="linkLive">Not tested yet</div>
+</section>
+
+<!-- 3 -->
+<section data-step="gps" hidden>
+  <h2>3. GPS</h2>
+  <div id="gpsChoices"></div>
+  <div class="field" id="gpsDevBox" hidden><label for="gpsDev">Receiver</label><select id="gpsDev"></select></div>
+  <button type="button" id="gpsSave">Use this</button>
+  <div class="live" id="gpsLive"></div>
+</section>
+
+<!-- 4 -->
+<section data-step="dash" hidden>
+  <h2>4. The dashboard</h2>
+  <div id="dashChoices"></div>
+  <div class="field" id="dashPickBox" hidden><label for="dashPick">Layout</label><select id="dashPick"></select></div>
+  <button type="button" id="dashSave">Put it on the dash</button>
+  <p class="muted">You can change it any time: the dash or trip tablet's menu › <i>Dashboard design</i>, or a laptop at <b>https://&lt;the controller&gt;:8080/design</b>.</p>
+</section>
+
+<!-- 5 -->
+<section data-step="extras" hidden>
+  <h2>5. Options</h2>
+  <label class="choice"><input type="checkbox" id="o-tracker"><span>Send the car's position to the Rally Tracker<small>Live map, events and the dash for viewers</small></span></label>
+  <label class="choice"><input type="checkbox" id="o-upload"><span>Upload the logs to RallyDash<small>Every minute while there's a connection, for analysis afterwards</small></span></label>
+  <label class="choice"><input type="checkbox" id="o-motion"><span>Motion sensors<small>g-forces and events; they calibrate themselves as you drive</small></span></label>
+  <label class="choice"><input type="checkbox" id="o-log"><span>Log while the engine runs or the car moves</span></label>
+  <div class="field"><label for="o-pin">Admin PIN: pairs tablets and laptops, and is needed to change settings. Leave empty to keep it</label><input id="o-pin" inputmode="numeric" maxlength="32" placeholder="none"></div>
+  <button type="button" id="optSave">Use these</button>
+</section>
+
+<!-- 6 -->
+<section data-step="done" hidden>
+  <h2>Ready</h2>
+  <dl id="summary"></dl>
+  <p class="muted">The car's setup is backed up to RallyDash a minute after any change, so a replacement phone can take it over.
+    To run this again: the dash or trip tablet's menu (hold the dashboard, or the trip meter's <i>SET</i> › <i>This tablet</i>) › <i>Set up the controller</i>.</p>
+  <button type="button" class="primary" id="finish">Open the dashboard</button>
+</section>
+
+<div id="msg" role="status" aria-live="polite"></div>
+<div class="nav"><button type="button" id="back">Back</button><span class="grow"></span><button type="button" class="primary" id="next">Next</button></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[c]);
+const STEPS = ['car', 'engine', 'gps', 'dash', 'extras', 'done'];
+const NAMES = ['Car', 'Engine data', 'GPS', 'Dash', 'Options', 'Ready'];
+let step = 0, S = null, devs = { bluetooth: [], usb: [] }, ble = [], pin = '';
+function msg(t, bad) { $('msg').textContent = t || ''; $('msg').className = bad ? 'bad' : ''; }
+
+async function post(path, body, text) {
+  for (let tries = 0; tries < 4; tries++) {
+    let r, j;
+    try {
+      r = await fetch(path, text ? { method: 'POST', headers: { 'Content-Type': 'text/plain', 'X-Pin': pin }, body }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { pin })) });
+      j = await r.json();
+    } catch (_) { return { ok: false, message: 'No answer from RallyDash' }; }
+    if (r.status === 403 && /PIN/.test(j.message || '') && !/^Settings can only be changed/.test(j.message || '') && !/locked|wait/i.test(j.message || '')) {
+      const p = prompt('This needs the admin PIN:');
+      if (p === null) return { ok: false, message: 'Not done' };
+      pin = p; continue;
+    }
+    return Object.assign({ ok: r.ok }, j);
+  }
+  return { ok: false, message: 'Wrong PIN' };
+}
+async function status() { try { S = await (await fetch('api/status')).json(); } catch (_) {} return S; }
+const set = async body => { const j = await post('api/settings', body); if (!j.ok) msg(j.message, true); await status(); return j.ok; };
+
+function show(i) {
+  step = Math.max(0, Math.min(STEPS.length - 1, i));
+  document.querySelectorAll('section[data-step]').forEach(s => { s.hidden = s.dataset.step !== STEPS[step]; });
+  $('steps').innerHTML = NAMES.map((n, k) => '<span class="' + (k === step ? 'on' : k < step ? 'done' : '') + '">' + (k + 1) + ' ' + n + '</span>').join('');
+  $('back').hidden = step === 0; $('next').hidden = step === STEPS.length - 1;
+  msg('');
+  ({ car: drawCar, engine: drawEngine, gps: drawGps, dash: drawDash, extras: drawExtras, done: drawDone })[STEPS[step]]();
+  window.scrollTo(0, 0);
+}
+$('back').onclick = () => show(step - 1);
+$('next').onclick = () => show(step + 1);
+$('skip').onclick = async ev => {
+  ev.preventDefault();
+  if (!confirm('Skip the setup? Everything can be set on the Settings page instead.')) return;
+  if (await set({ setup_done: true })) (window.RD_GO || (u => { location.href = u; }))('/settings');
+};
+
+function choices(el, name, list, cur, onPick) {
+  el.innerHTML = list.map(c => '<label class="choice' + (c.v === cur ? ' sel' : '') + '"><input type="radio" name="' + name + '" value="' + c.v + '"' +
+    (c.v === cur ? ' checked' : '') + '><span>' + esc(c.t) + (c.s ? '<small>' + esc(c.s) + '</small>' : '') + '</span></label>').join('');
+  el.onchange = ev => { el.querySelectorAll('.choice').forEach(x => x.classList.toggle('sel', x.contains(ev.target))); onPick(ev.target.value); };
+}
+const picked = name => (document.querySelector('input[name="' + name + '"]:checked') || {}).value;
+
+// ------------------------------------------------------------ 1. the car
+async function drawCar() {
+  await status();
+  const c = S.settings, a = S.aws || {};
+  $('carNow').className = 'live ' + (a.certs ? (a.state === 'connected' ? 'ok' : '') : '');
+  $('carNow').innerHTML = a.certs
+    ? 'This phone is <b>' + esc(c.vehicle_name || c.thing_name || 'a car') + '</b>' + (c.thing_name ? ' <span class="muted">(' + esc(c.thing_name) + ')</span>' : '') +
+      '<br>RallyDash: ' + (a.state === 'connected' ? 'connected' : a.enabled ? esc(a.state + (a.message ? ': ' + a.message : '')) : 'tracker off') +
+      '<br><span class="muted">Nothing more to do here: press Next.</span>'
+    : 'No car yet.';
+  // registered (from the set-up link, or here): no code to enter; it's tucked under "Make it a different car"
+  const reg = !!a.certs;
+  $('regAgain').hidden = !reg;
+  if (reg && !$('regAgain').open) $('regBox').hidden = true;
+  else $('regBox').hidden = false;
+  $('regIntro').hidden = reg;
+  $('fileWay').hidden = reg;
+  $('s3Extra').hidden = !a.certs || (c.s3_bucket && c.cred_host);
+  $('s3_bucket').value = c.s3_bucket || ''; $('cred_host').value = c.cred_host || '';
+  checkBackup();
+}
+$('secrets').onchange = async () => {
+  const f = $('secrets').files[0];
+  if (!f) return;
+  msg('Importing…');
+  const j = await post('api/secrets', await f.text(), true);
+  $('secrets').value = '';
+  if (!j.ok) { msg(j.message + (j.found ? ': ' + j.found.filter(x => !x.found).map(x => x.item).join(', ') : ''), true); return; }
+  await set({ tracker: true });
+  msg('Imported. Now delete the file from this phone. Connecting to RallyDash…');
+  for (let k = 0; k < 15; k++) { await new Promise(r => setTimeout(r, 1000)); await status(); if (S.aws && S.aws.state === 'connected') break; }
+  drawCar();
+};
+$('register').onclick = async () => {
+  const code = $('regcode').value.trim();
+  if (code.replace(/[^A-Za-z0-9]/g, '').length !== 12) return msg('The registration code is 12 letters and digits, like ABCD-EFGH-JKMN', true);
+  $('register').disabled = true;
+  msg('Registering… (this controller is asking RallyDash for its identity)');
+  let j = await post('api/register', { code });
+  if (!j.ok && j.replace) {
+    if (confirm(j.message + '\n\nRegister it as the new car?')) { msg('Registering…'); j = await post('api/register', { code, replace: true }); }
+    else { $('register').disabled = false; return msg('Not changed'); }
+  }
+  $('register').disabled = false;
+  if (!j.ok) return msg(j.message || 'Not registered', true);
+  $('regcode').value = '';
+  await drawCar();
+  msg(j.message + '. Connecting to RallyDash…');
+  for (let k = 0; k < 15; k++) { await new Promise(r => setTimeout(r, 1000)); await status(); if (S.aws && S.aws.state === 'connected') break; }
+  drawCar();
+};
+$('regAgain').addEventListener('toggle', () => { $('regBox').hidden = !$('regAgain').open; });
+$('regcode').addEventListener('keydown', e => { if (e.key === 'Enter') $('register').click(); });
+$('s3Save').onclick = async () => {
+  const b = { s3_bucket: $('s3_bucket').value.trim(), cred_host: $('cred_host').value.trim() };
+  if (!b.s3_bucket || !b.cred_host) return msg('Both are needed', true);
+  if (await set(Object.assign(b, { role_alias: S.settings.role_alias || 'rallydash-logs' }))) { msg('Saved'); drawCar(); }
+};
+async function checkBackup() {
+  $('restoreBox').hidden = true;
+  if (!S.aws || !S.aws.certs || !S.settings.s3_bucket || !S.settings.cred_host) return;
+  let j;
+  try { j = await (await fetch('api/backup')).json(); } catch (_) { return; }
+  if (!j.ok || !j.items || !j.items.length) return;
+  const latest = j.items[0];
+  $('restoreText').textContent = 'A setup for ' + (S.settings.vehicle_name || 'this car') + ' was backed up' +
+    (latest.modified ? ' on ' + new Date(latest.modified).toLocaleString() : '') + '. Restore it to carry on where the old phone left off.';
+  $('restoreWhich').innerHTML = j.items.map(i => '<option value="' + esc(i.name) + '">' +
+    (i.name === 'latest' ? 'The latest' : i.name.slice(6, 8) + '/' + i.name.slice(4, 6) + '/' + i.name.slice(0, 4)) + '</option>').join('');
+  $('restoreBox').hidden = false;
+}
+$('restore').onclick = async () => {
+  msg('Restoring…');
+  const j = await post('api/backup', { action: 'restore', name: $('restoreWhich').value });
+  if (!j.ok) return msg(j.message, true);
+  await status();
+  show(STEPS.indexOf('done'));
+  msg(j.message);
+};
+
+// ------------------------------------------------------------ 2. engine data
+const LINKS = [
+  { v: 'bluetooth', t: 'Speeduino over Bluetooth', s: 'The HC-05 module in the car, paired in Android first' },
+  { v: 'usb', t: 'Speeduino over USB', s: 'A USB serial cable on an OTG adapter' },
+  { v: 'obd', t: 'OBD-II adapter', s: 'An ELM327 adapter (Vgate iCar, Veepeak…) in the car\'s OBD-II port' },
+  { v: 'off', t: 'No engine data', s: 'GPS, motion and the trip meter only' },
+  { v: 'sim', t: 'Simulated Speeduino (for testing)' },
+  { v: 'obd_sim', t: 'Simulated OBD-II car (for testing)' }];
+let linkPick = null, linkTimer = null;
+async function drawEngine() {
+  await status();
+  try { devs = await (await fetch('api/devices')).json(); } catch (_) {}
+  linkPick = S.settings.link;
+  choices($('linkChoices'), 'link', LINKS, linkPick, v => { linkPick = v; drawDev(); });
+  drawDev();
+  clearInterval(linkTimer);
+  linkTimer = setInterval(() => { if (STEPS[step] !== 'engine') return clearInterval(linkTimer); liveLink(); }, 1000);
+}
+function drawDev() {
+  const c = S.settings, box = $('devBox'), sel = $('dev');
+  box.hidden = !['bluetooth', 'usb', 'obd'].includes(linkPick);
+  let opts = [], cur = '';
+  if (linkPick === 'bluetooth') {
+    $('devLabel').textContent = 'Bluetooth module'; cur = c.bt_device || '';
+    opts = [['', 'The first paired module called HC-05 or similar']].concat(devs.bluetooth.map(d => [d.address, d.name + ' (' + d.address + ')']));
+    $('devNote').textContent = 'Not listed? Pair it in Android\'s Bluetooth settings (PIN 1234), then come back.';
+  } else if (linkPick === 'usb') {
+    $('devLabel').textContent = 'USB device'; cur = c.usb_device || '';
+    opts = [['', 'Find it automatically']].concat(devs.usb.map(d => [d.id, d.name]));
+    $('devNote').textContent = 'Plug the cable in first.';
+  } else if (linkPick === 'obd') {
+    $('devLabel').textContent = 'OBD-II adapter'; cur = c.obd_device || '';
+    opts = [['', 'The first paired adapter with OBD, ELM or Vgate in its name']].concat(devs.bluetooth.map(d => [d.address, d.name + ' (paired)']))
+      .concat(ble.map(d => ['ble:' + d.address, d.name + ' (Bluetooth LE)']));
+    $('devNote').innerHTML = 'Ignition on. Classic adapters: pair in Android first. Bluetooth LE adapters: <a href="#" id="bleScan">scan for them</a>.';
+    const a = $('bleScan');
+    if (a) a.onclick = async ev => { ev.preventDefault(); a.textContent = 'scanning…'; try { ble = (await (await fetch('api/devices?ble=1')).json()).ble || []; } catch (_) {} drawDev(); };
+  }
+  sel.innerHTML = opts.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+}
+$('linkSave').onclick = async () => {
+  const b = { link: linkPick };
+  if (linkPick === 'bluetooth') b.bt_device = $('dev').value;
+  if (linkPick === 'usb') b.usb_device = $('dev').value;
+  if (linkPick === 'obd') b.obd_device = $('dev').value;
+  if (await set(b)) msg('Saved: testing…');
+};
+async function liveLink() {
+  await status();
+  const L = S.link || {}, e = S.ecu, el = $('linkLive');
+  if (S.settings.link === 'off') { el.className = 'live'; el.textContent = 'No engine data: fine for GPS and motion only.'; return; }
+  el.className = 'live ' + (S.fresh ? 'ok' : L.state === 'error' ? 'bad' : '');
+  el.innerHTML = S.fresh
+    ? '<b>Working.</b> ' + esc(Math.round(e.rpm)) + ' rpm, coolant ' + esc(e.clt_c) + ' °C · ' + esc(S.rate_hz) + ' readings a second' +
+      (S.obd ? '<br><span class="muted">' + esc(S.obd.adapter || '') + ' · ' + esc(S.obd.protocol || '') + ' · ' + esc(S.obd.pids || 0) + ' values offered</span>' : '')
+    : esc(L.message || L.state || 'Waiting…');
+}
+
+// ------------------------------------------------------------ 3. GPS
+const GPSES = [
+  { v: 'tablet', t: 'This phone\'s own GPS' },
+  { v: 'usb', t: 'A USB GPS receiver' },
+  { v: 'bluetooth', t: 'A Bluetooth GPS receiver', s: 'Pair it in Android first' },
+  { v: 'sim', t: 'Simulated drive (for testing)' }];
+let gpsPick = null, gpsTimer = null;
+async function drawGps() {
+  await status();
+  gpsPick = S.settings.gps_source;
+  choices($('gpsChoices'), 'gps', GPSES, gpsPick, v => { gpsPick = v; drawGpsDev(); });
+  drawGpsDev();
+  clearInterval(gpsTimer);
+  gpsTimer = setInterval(() => { if (STEPS[step] !== 'gps') return clearInterval(gpsTimer); liveGps(); }, 1000);
+}
+function drawGpsDev() {
+  const bt = gpsPick === 'bluetooth', usb = gpsPick === 'usb', c = S.settings;
+  $('gpsDevBox').hidden = !bt && !usb;
+  const list = bt ? [['', 'The first paired GPS']].concat(devs.bluetooth.map(d => [d.address, d.name])) : [['', 'Find it automatically']].concat(devs.usb.map(d => [d.id, d.name]));
+  const cur = bt ? c.gps_bt_device : c.gps_usb_device;
+  $('gpsDev').innerHTML = list.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+}
+$('gpsSave').onclick = async () => {
+  const b = { gps_source: gpsPick };
+  if (gpsPick === 'bluetooth') b.gps_bt_device = $('gpsDev').value;
+  if (gpsPick === 'usb') b.gps_usb_device = $('gpsDev').value;
+  if (await set(b)) msg('Saved: looking for a fix…');
+};
+async function liveGps() {
+  await status();
+  const g = S.gps || {}, el = $('gpsLive');
+  el.className = 'live ' + (g.state === 'fix' ? 'ok' : g.state === 'no_permission' || g.state === 'no_gps' ? 'bad' : '');
+  el.innerHTML = g.state === 'fix' ? '<b>Fix.</b> ' + esc(g.sats) + ' satellites, HDOP ' + esc(g.hdop) + (g.receiver ? ' · ' + esc(g.receiver) : '')
+    : esc(g.message || 'No fix yet: outdoors, it can take a minute');
+}
+
+// ------------------------------------------------------------ 4. the dash
+let dashPick = 'stock', lib = [], local = [], source = 'speeduino';
+const SOURCE_NAME = { speeduino: 'Speeduino', obd: 'OBD-II', none: 'no engine data', any: 'any car' };
+async function drawDash() {
+  let j = {};
+  try { j = await (await fetch('api/layouts')).json(); } catch (_) {}
+  source = j.source || 'speeduino'; local = j.local || [];
+  lib = [];
+  if (j.library) { try { const k = await (await fetch('api/layouts/library')).json(); if (k.ok) lib = k.items.filter(l => l.source === source || l.source === 'any'); } catch (_) {} }
+  const list = [{ v: 'stock', t: 'The stock dash for ' + SOURCE_NAME[source], s: 'Eight gauges suited to this car\'s engine data' }];
+  if (local.length) list.push({ v: 'local', t: 'A layout saved on this phone' });
+  if (lib.length) list.push({ v: 'library', t: 'A layout from the shared library', s: lib.length + ' for ' + SOURCE_NAME[source] + ' cars' });
+  choices($('dashChoices'), 'dash', list, dashPick, v => { dashPick = v; drawDashPick(); });
+  drawDashPick();
+}
+function drawDashPick() {
+  const L = dashPick === 'local' ? local : dashPick === 'library' ? lib : [];
+  $('dashPickBox').hidden = !L.length;
+  $('dashPick').innerHTML = L.map(l => '<option value="' + esc(l.name) + '" data-src="' + esc(l.source || '') + '">' + esc(l.name) + '</option>').join('');
+}
+$('dashSave').onclick = async () => {
+  let layout;
+  if (dashPick === 'stock') {
+    const cur = (await (await fetch('api/layouts')).json()).current;
+    layout = Object.assign({}, cur, { tiles: 'stock', lamps: [] });
+  } else if (dashPick === 'local') {
+    const j = await (await fetch('api/layouts/get?name=' + encodeURIComponent($('dashPick').value))).json();
+    if (!j.ok) return msg(j.message, true);
+    layout = j.layout;
+  } else {
+    const o = $('dashPick').selectedOptions[0];
+    const j = await post('api/layouts', { action: 'download', name: o.value, source: o.dataset.src });
+    if (!j.ok) return msg(j.message, true);
+    layout = j.layout;
+  }
+  const j = await post('api/layouts', { action: 'apply', layout });
+  msg(j.ok ? 'On the dash' : j.message, !j.ok);
+};
+
+// ------------------------------------------------------------ 5. options
+async function drawExtras() {
+  await status();
+  const c = S.settings;
+  $('o-tracker').checked = !!c.tracker; $('o-upload').checked = !!c.upload; $('o-motion').checked = !!c.motion; $('o-log').checked = c.log !== 'off';
+  $('o-upload').disabled = !c.s3_bucket || !c.cred_host;
+  $('o-pin').value = '';
+  $('o-pin').placeholder = c.admin_pin_set ? 'set: type a new one to change it' : 'none';
+}
+$('optSave').onclick = async () => {
+  const b = { tracker: $('o-tracker').checked, upload: $('o-upload').checked, motion: $('o-motion').checked, log: $('o-log').checked ? 'running' : 'off' };
+  if ($('o-pin').value) b.admin_pin = $('o-pin').value;
+  if (await set(b)) { if (b.admin_pin) pin = b.admin_pin; msg('Saved'); }
+};
+
+// ------------------------------------------------------------ 6. done
+async function drawDone() {
+  await status();
+  const c = S.settings, a = S.aws || {}, g = S.gps || {};
+  const link = (LINKS.find(l => l.v === c.link) || {}).t || c.link;
+  const rows = [['Car', c.vehicle_name || c.thing_name || 'not set'], ['RallyDash', a.certs ? (a.state === 'connected' ? 'connected' : a.state) : 'no identity'],
+    ['Engine data', link + (S.fresh ? ' · working' : '')], ['GPS', ((GPSES.find(x => x.v === c.gps_source) || {}).t || c.gps_source) + (g.state === 'fix' ? ' · fix' : '')],
+    ['Dash', c.dash_tiles && c.dash_tiles.length ? c.dash_tiles.length + ' gauges, custom' : 'stock for ' + SOURCE_NAME[S.source || 'speeduino']],
+    ['Options', ['tracker', 'upload', 'motion'].filter(k => c[k]).join(', ') || 'none'],
+    ['Backup', S.backup && S.backup.state === 'ok' ? 'saved' : c.s3_bucket && c.cred_host ? 'after setup' : 'needs the log bucket (Settings → Log upload)']];
+  $('summary').innerHTML = rows.map(r => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('');
+}
+// on a dash or trip tablet (the RallyDash app), "home" is that tablet's own page, whichever it is
+const goHome = () => { if (window.RallyDashApp && RallyDashApp.home) RallyDashApp.home(); else (window.RD_GO || (u => { location.href = u; }))('/'); };
+$('finish').onclick = async () => { if (await set({ setup_done: true })) goHome(); };
+if (window.RallyDashApp && RallyDashApp.home) {
+  const trip = String(RallyDashApp.role()).split(':')[0] === 'trip';
+  $('apphome').hidden = false;
+  $('apphome').textContent = trip ? 'Back to the trip meter' : 'Back to the dashboard';
+  $('apphome').onclick = ev => { ev.preventDefault(); goHome(); };
+  $('finish').textContent = trip ? 'Open the trip meter' : 'Open the dashboard';
+}
+
+(async () => {
+  await status();
+  if (S) $('ver').textContent = 'version ' + S.version;
+  show(0);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- kiosk mode (Kiosk.java) needs the app to be the device owner, nothing more: no admin policies -->
+<device-admin>
+    <uses-policies />
+</device-admin>

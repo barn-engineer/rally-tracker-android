@@ -1,0 +1,1 @@
+package android; public final class R { public static final class attr { public static final int state_pressed=1, state_focused=2, state_selected=3; } public static final class layout { public static final int simple_list_item_1=4; } }

@@ -1,0 +1,1 @@
+package android.webkit; public abstract class WebSettings { public static final int LOAD_NO_CACHE=2; public abstract void setJavaScriptEnabled(boolean b); public abstract void setDomStorageEnabled(boolean b); public abstract void setCacheMode(int m); public abstract String getUserAgentString(); public abstract void setUserAgentString(String s); }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pages are plain http: from this device (127.0.0.1) on the controller, and from the controller over the
+     car's Wi-Fi on a display. Nothing else the app reaches uses plain http. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

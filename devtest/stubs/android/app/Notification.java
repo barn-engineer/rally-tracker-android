@@ -1,0 +1,4 @@
+package android.app; import android.content.Context; public class Notification {
+ public static class Builder { public Builder(Context c, String ch){} public Builder(Context c){} public Builder setSmallIcon(int i){return this;} public Builder setContentTitle(CharSequence t){return this;}
+  public Builder setContentText(CharSequence t){return this;} public Builder setOngoing(boolean o){return this;} public Builder setAutoCancel(boolean a){return this;} public Builder setContentIntent(PendingIntent p){return this;} public Builder addAction(Action a){return this;} public Notification build(){return null;} }
+ public static class Action { public static final class Builder { public Builder(android.graphics.drawable.Icon i, CharSequence t, PendingIntent p){} public Action build(){return null;} } } }

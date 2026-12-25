@@ -1,0 +1,2 @@
+package com.pedro.encoder.input.gl.render.filters.object; public abstract class BaseObjectFilterRender extends com.pedro.encoder.input.gl.render.filters.BaseFilterRender {
+ public void setScale(float x, float y){} public void setPosition(float x, float y){} public float getAlpha(){return 1;} public void setAlpha(float a){} }

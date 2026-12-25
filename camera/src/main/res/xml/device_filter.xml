@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB webcams (UVC: class 14 video, or 239/2 for the usual multi-part webcam): plugging one in offers to open
+     RallyDash Camera, and ticking "always" means it is allowed from then on, even after a restart. -->
+<resources>
+    <usb-device class="14" />
+    <usb-device class="239" subclass="2" />
+</resources>
