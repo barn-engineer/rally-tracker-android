@@ -112,6 +112,7 @@ public final class Tests {
         adminOnly();
         camUpload();
         tripTools();
+        stageLog();
         pacenotes();
         if (a.length >= 3) aws(new File(a[1]), Integer.parseInt(a[2]));
         if (a.length >= 5) {
@@ -850,7 +851,7 @@ public final class Tests {
         File log = new File(dir, "motion-20261214-120000.csv");
         List<String> lines = java.nio.file.Files.readAllLines(log.toPath());
         check(lines.size() == 1 + 1000 + 100 + 60 && lines.get(0).startsWith("time,t_ms,ax,ay,az"), "motion log rows: " + lines.size());
-        check(lines.get(lines.size() - 1).split(",", -1).length == 14
+        check(lines.get(lines.size() - 1).split(",", -1).length == 15 && lines.get(0).endsWith(",yaw_dps,mounted") && lines.get(5).endsWith(",1")
                 && Math.abs(Long.parseLong(lines.get(5).split(",")[1]) - (long) (1.8e12 + 0.05 * 1000)) <= 1, "motion log columns, t_ms");
         // the message carries the peaks
         String msg = Tracker.message(new Fix(1797000000000L, 52.6, 1.3, 10, null, null, null, null), "", Arrays.asList("gps_ms", "g"),
@@ -879,6 +880,7 @@ public final class Tests {
         java.nio.file.Files.write(old.toPath(), "time,rpm\nold,1\n".getBytes(StandardCharsets.UTF_8));
         java.nio.file.Files.write(eng.toPath(), (e1 + "2026-12-14 10:16:00,40").getBytes(StandardCharsets.UTF_8));   // a line being written
         java.nio.file.Files.write(mot.toPath(), m1.toString().getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Files.write(new File(logs, "stage-20261214-101500.csv").toPath(), StageLog.HEAD.getBytes(StandardCharsets.UTF_8));
         Uploader u = new Uploader(c, logs, certs, new File(dir, "upload.json"), () -> run[0]);
         u.uploadOnce();
         check("ok".equals(u.status().get("state")), "upload round 1: " + u.status());
@@ -899,6 +901,7 @@ public final class Tests {
                 "/rally-logs/rallydash/rally_tracker/20261214-101500/engine-0001.csv.gz",
                 "/rally-logs/rallydash/rally_tracker/20261214-101500/engine-0002.csv.gz",
                 "/rally-logs/rallydash/rally_tracker/20261214-101500/motion-0001.csv.gz",
+                "/rally-logs/rallydash/rally_tracker/20261214-101500/stage-0001.csv.gz",
                 "/rally-logs/rallydash/rally_tracker/20261213-090000/engine-0001.csv.gz"))), "S3 keys: " + objs.keySet());
         ByteArrayOutputStream joined = new ByteArrayOutputStream();
         for (String k : new String[]{"engine-0001", "engine-0002"}) {
@@ -1004,6 +1007,60 @@ public final class Tests {
         List<String> el = java.nio.file.Files.readAllLines(new File(dir, "pidash-" + r2 + ".csv").toPath());
         check(el.get(0).startsWith("time,t_ms,elapsed_s,rpm") && Math.abs(Long.parseLong(el.get(1).split(",")[1]) - System.currentTimeMillis()) < 5000,
                 "engine log t_ms: " + el.get(1));
+    }
+
+    /** The run's stage marks: armed before the run, on the phone's clock, edits, a run that ends mid-stage, clearing. */
+    static void stageLog() throws IOException {
+        File dir = java.nio.file.Files.createTempDirectory("stagelog").toFile();
+        final double[] w = {1797399957.0};           // the phone's clock: 3 s behind the GPS's
+        Trip trip = new Trip(new Config(), null, new Trip.Clock("Europe/London", () -> w[0]));
+        StageLog log = new StageLog(dir);
+        String r1 = "20261216-080000", r2 = "20261216-081000", r3 = "20261216-090000";
+        double lat = 52.6;
+        trip.feed(new Fix((long) ((w[0] + 3) * 1000), lat, 1.3, 0, null, null, 9, 0.9, 0));
+        trip.command(Json.obj("cmd", "stages_set", "stages", Arrays.asList(Json.obj("name", "SS1 \"Long\", north", "len_m", 2000), Json.obj("name", "SS2"))));
+        trip.command(Json.obj("cmd", "stage_arm"));
+        long armedMs = Math.round(w[0] * 1000);
+        log.tick(trip, null);
+        check(dir.list().length == 0, "stage log: nothing written with no run");
+        // away on the minute by the GPS, which starts the run too
+        double t0 = w[0];
+        for (int i = 1; i <= 90; i++) {
+            w[0] = t0 + i;
+            if (i > 60) lat += 10 / 111195.0;
+            trip.feed(new Fix((long) ((w[0] + 3) * 1000), lat, 1.3, i <= 60 ? 0 : 10, null, null, 9, 0.9, i));
+            log.tick(trip, i <= 60 ? null : r1);
+        }
+        trip.command(Json.obj("cmd", "stage_length", "m", 2100));
+        trip.command(Json.obj("cmd", "theme", "theme", "day"));             // nothing to do with the stage: no row
+        log.tick(trip, r1);
+        List<String> a = java.nio.file.Files.readAllLines(new File(dir, "stage-" + r1 + ".csv").toPath());
+        long startMs = 1797399957000L + 60000;
+        String nm = ",\"SS1 \"\"Long\"\", north\",";
+        check(a.size() == 4 && (a.get(0) + "\n").equals(StageLog.HEAD), "stage log: a header and three rows: " + a);
+        check(a.get(1).endsWith("," + armedMs + ",armed" + nm + "2000,0.0,0"), "armed before the run started: " + a.get(1));
+        check(a.get(2).endsWith("," + startMs + ",start" + nm + "2000,0.0,0"), "started on the minute, by the phone's clock: " + a.get(2));
+        check(a.get(3).contains(",edited" + nm + "2100,30.0,"), "the length changed on the stage: " + a.get(3));
+        // the run ends and another starts, still on the stage: the new file says when it started
+        log.tick(trip, null);
+        log.tick(trip, r2);
+        w[0] += 10;
+        trip.command(Json.obj("cmd", "stage_stop"));
+        trip.command(Json.obj("cmd", "stage_reset"));                   // clears the screen, not the stage just done
+        log.tick(trip, r2);
+        List<String> b = java.nio.file.Files.readAllLines(new File(dir, "stage-" + r2 + ".csv").toPath());
+        check(b.size() == 3 && b.get(1).contains("," + startMs + ",start" + nm + "2100,"), "a new run in the same stage: " + b);
+        String[] f = b.get(2).split(",");
+        check(b.get(2).contains(",finish" + nm + "2100,40.0,") && Math.abs(Double.parseDouble(f[f.length - 1]) - 300) < 15, "finished: its own name, time and distance: " + b.get(2));
+        // on to SS2: armed, then cleared; started, then abandoned
+        for (String cmd : new String[]{"stage_arm", "stage_reset", "stage_start", "stage_clear"}) {
+            trip.command(Json.obj("cmd", cmd));
+            log.tick(trip, r3);
+        }
+        StringBuilder ev = new StringBuilder();
+        for (String l : java.nio.file.Files.readAllLines(new File(dir, "stage-" + r3 + ".csv").toPath())) ev.append(l.split(",")[2]).append(' ').append(l.split(",")[3]).append(';');
+        check(ev.toString().equals("event stage_name;armed SS2;cleared SS2;start SS2;cleared SS2;"), "armed, cleared, started, abandoned: " + ev);
+        check(DataLogger.isLog("stage-" + r1 + ".csv") && DataLogger.runs(dir).equals(Arrays.asList(r3, r2, r1)), "stage logs are cleared out and uploaded with the rest");
     }
 
     /** Fixes in between messages go in pts; simulated data is marked test. */
@@ -1200,7 +1257,7 @@ public final class Tests {
         Config c = new Config();
         final double[] spd = {0};
         final Motion[] mm = new Motion[1];
-        mm[0] = new Motion(c, dir, () -> null, () -> spd[0], cal -> { c.apply(Json.obj("motion_cal", cal), true); mm[0].reconfigure(c); });
+        mm[0] = new Motion(c, dir, () -> "20261214-130000", () -> spd[0], cal -> { c.apply(Json.obj("motion_cal", cal), true); mm[0].reconfigure(c); });
         Motion m = mm[0];
         // calibrate by hand quickly: set the calibration straight from the mounting
         List<Double> cal = new ArrayList<>();
@@ -1230,6 +1287,14 @@ public final class Tests {
         spd[0] = 20;
         for (int i = 0; i < 400; i++) run.accept(new double[]{-0.9, 0, 1}, new double[]{0, 0, 0});
         check(Boolean.TRUE.equals(m.status().get("mounted")), "4 s of 0.9 g braking at speed: still mounted");
+        // the log says which readings to leave out: in place, then handled, then in place again
+        m.close();
+        StringBuilder flags = new StringBuilder();
+        for (String l : java.nio.file.Files.readAllLines(new File(dir, "motion-20261214-130000.csv").toPath())) {
+            String v = l.substring(l.lastIndexOf(',') + 1);
+            if (flags.length() == 0 || !flags.toString().endsWith(v)) flags.append(v);
+        }
+        check(flags.toString().equals("mounted101"), "the motion log marks the readings while handled: " + flags);
     }
 
     /** Uncalibrated, mounted at an odd angle: levels itself when stopped, learns forward from the GPS, then copes with being moved. */

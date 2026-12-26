@@ -23,8 +23,9 @@ and a laptop's browser. See *The admin PIN, and setting up* below.
   shared library in AWS (run `setup-layout-library.ps1` from rallydash-cloud once to allow it).
 - **Trip meter**: the same page as pitrip, on port 8090, shown by RallyDash Trip.
 - **Logging**: a run starts when the engine runs or the car moves, and ends once parked. Each run has an engine
-  log (pidash's columns, 10 rows a second), a GPS log (every fix) and a motion log (accelerometer and gyro 100 times
-  a second, in the car's own directions). Every row has `t_ms`, UTC milliseconds, to line them up.
+  log (pidash's columns, 10 rows a second), a GPS log (every fix), a motion log (accelerometer and gyro 100 times
+  a second, in the car's own directions) and, if the stage timer was used, a stage log (when each stage was armed,
+  started, finished or cleared). Every row has `t_ms`, UTC milliseconds, to line them up.
 - **Log upload**: the logs are copied to S3 every minute while there is a connection, for detailed analysis afterwards.
 - **Tracker**: the same message as pitrack and the ESP32, once a second, with the same offline queue. Faster GPS
   fixes go in the message's `pts`, and braking, cornering, jumps, impacts, spins and sudden stops in its `evt`.
@@ -381,7 +382,7 @@ The engine simulator alone: set the connection to *Simulator*. The made-up engin
 - **Client ID:** the tablet connects to AWS as `rally_tracker-tablet`, so it doesn't clash with the Pi or the ESP32.
   If AWS shows *connecting* and never *connected*, the thing's IoT policy may only allow certain client IDs.
   In that case, add `rally_tracker-tablet` to the policy's `iot:Connect` resource.
-- **Logs in S3:** `s3://<bucket>/rallydash/<thing>/<run>/engine-0001.csv.gz, engine-0002…, gps-0001…, motion-0001…`.
+- **Logs in S3:** `s3://<bucket>/rallydash/<thing>/<run>/engine-0001.csv.gz, engine-0002…, gps-0001…, motion-0001…, stage-0001…`.
   Each part holds the lines that were new since the last one. Joined in order, the parts are the whole CSV, and
   gzip files can simply be concatenated. The `g` tracker field (on by default for new set-ups) puts the peak g and
   yaw since the last message into DynamoDB with each position.

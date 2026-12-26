@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.19.0";
+    public static final String VERSION = "2.20.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -29,6 +29,7 @@ public final class Engine {
     private volatile Config cfg;
     public final DashState st = new DashState();
     private final DataLogger logger;
+    private final StageLog stageLog;
     private final Tracker tracker;
     /** Managing this controller from the account site, over the tracker's connection (2.8.0). */
     final Manage manage;
@@ -76,6 +77,7 @@ public final class Engine {
         this.cfg = Config.load(cfgFile);
         st.theme = cfg.theme;
         this.logger = new DataLogger(cfg, pf.logDir());
+        this.stageLog = new StageLog(pf.logDir());
         this.tracker = new Tracker(cfg, new File(pf.filesDir(), "queue"), new File(pf.filesDir(), "certs"), this::ecuHex);
         this.trip = new Trip(cfg, new File(pf.filesDir(), "trip.json"), null);
         this.recce = new Recce(new File(pf.filesDir(), "pacenotes.json"));
@@ -1110,6 +1112,7 @@ public final class Engine {
         backup.shutdown();
         carName.shutdown();
         apps.shutdown();
+        stageLog.tick(trip, logger.currentStamp());      // before the run ends: a finish just pressed
         logger.close();
         motion.close();
         trip.save();
@@ -1121,6 +1124,7 @@ public final class Engine {
         while (!stopping) {
             try {
                 trip.tick();
+                stageLog.tick(trip, logger.currentStamp());
                 double now = Mono.now();
                 if (now - lastSvc >= 1) {
                     lastSvc = now;
@@ -1899,7 +1903,7 @@ public final class Engine {
             String when = n.substring(0, 4) + "-" + n.substring(4, 6) + "-" + n.substring(6, 8) + " "
                     + n.substring(9, 11) + ":" + n.substring(11, 13);
             rows.append("<tr><td>").append(when).append("</td><td>").append(n.equals(current) ? "recording now" : "").append("</td>");
-            for (String[] k : new String[][]{{"pidash-", "engine"}, {"gps-", "GPS"}, {"motion-", "motion"}}) {
+            for (String[] k : new String[][]{{"pidash-", "engine"}, {"gps-", "GPS"}, {"motion-", "motion"}, {"stage-", "stages"}}) {
                 File f = new File(logger.dir(), k[0] + n + ".csv");
                 rows.append("<td>");
                 if (f.isFile()) rows.append("<a href=\"/logs/").append(f.getName()).append("\" download>").append(k[1]).append("</a> ").append(size(f));
@@ -1921,8 +1925,8 @@ public final class Engine {
                 + "table { border-collapse: collapse; width: 100%; max-width: 720px; } td, th { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); }"
                 + "th { color: var(--muted); } td.n, th.n { text-align: right; } a { color: var(--ink); font-weight: 600; }"
                 + "</style></head><body><h1>Logs</h1><p>" + note + " <a href=\"/\">Dashboard</a> <a href=\"/settings\">Settings</a></p>"
-                + "<table><thead><tr><th>Run started</th><th></th><th>Engine</th><th>GPS</th><th>Motion sensors</th></tr></thead><tbody>"
-                + (rows.length() > 0 ? rows : "<tr><td colspan=\"5\">No logs yet.</td></tr>") + "</tbody></table></body></html>";
+                + "<table><thead><tr><th>Run started</th><th></th><th>Engine</th><th>GPS</th><th>Motion sensors</th><th>Stages</th></tr></thead><tbody>"
+                + (rows.length() > 0 ? rows : "<tr><td colspan=\"6\">No logs yet.</td></tr>") + "</tbody></table></body></html>";
     }
 
     // ------------------------------------------------------------------ pages: the trip meter (8090, as pitrip)

@@ -30,6 +30,8 @@ public final class DataLogger {
     public static final Pattern MOTION = Pattern.compile("^motion-\\d{8}-\\d{6}\\.csv$");
     /** The GPS log of the same run: gps-<the same date and time>.csv. */
     public static final Pattern GPS = Pattern.compile("^gps-\\d{8}-\\d{6}\\.csv$");
+    /** The stage timer's marks in the same run (StageLog): stage-<the same date and time>.csv. */
+    public static final Pattern STAGE = Pattern.compile("^stage-\\d{8}-\\d{6}\\.csv$");
     public static final String GPS_HEAD = "time,t_ms,gps_ms,lat,long,speed_mph,course,alt,sats,hdop,used\n";
     static final String[] COLS = {"rpm", "map_kpa", "tps_pct", "afr", "afr_target", "ego_corr_pct", "ve_pct", "pw1_ms",
             "inj_duty_pct", "advance_deg", "dwell_ms", "clt_c", "iat_c", "battery_v", "baro_kpa", "boost_target_kpa",
@@ -345,7 +347,7 @@ public final class DataLogger {
         }
     }
 
-    /** The engine, GPS and motion logs in dir, oldest run first (a run's files together). */
+    /** The engine, GPS, motion and stage logs in dir, oldest run first (a run's files together). */
     public static List<File> allFiles(File dir) {
         List<File> out = new ArrayList<>();
         File[] all = dir.listFiles();
@@ -360,7 +362,7 @@ public final class DataLogger {
     }
 
     public static boolean isLog(String n) {
-        return NAME.matcher(n).matches() || MOTION.matcher(n).matches() || GPS.matcher(n).matches();
+        return NAME.matcher(n).matches() || MOTION.matcher(n).matches() || GPS.matcher(n).matches() || STAGE.matcher(n).matches();
     }
 
     /** A log file's run: its date and time. */

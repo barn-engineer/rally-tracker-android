@@ -24,7 +24,8 @@ import javax.net.ssl.HttpsURLConnection;
  * gzip part, so a stage's data reaches S3 within a minute or two of a connection, and nothing is lost when there
  * isn't one (the log stays on the device; where each file got to is kept in upload.json).
  *
- * S3 keys: <prefix>/<thing>/<run>/engine-0001.csv.gz, gps-0001.csv.gz, motion-0001.csv.gz, ... (run = 20261214-230344). Joined in
+ * S3 keys: <prefix>/<thing>/<run>/engine-0001.csv.gz, gps-0001.csv.gz, motion-0001.csv.gz,
+ * stage-0001.csv.gz (from 2.20.0), ... (run = 20261214-230344). Joined in
  * order, a file's parts make the whole CSV (gzip parts may simply be concatenated).
  *
  * Signing in: the AWS IoT credentials provider swaps the device certificate (the MQTT one) for short-lived keys
@@ -194,7 +195,8 @@ public final class Uploader extends Thread {
                 if (end == 0) continue;
             }
             byte[] gz = gzip(chunk, end);
-            String kind = name.startsWith("motion-") ? "motion" : name.startsWith("gps-") ? "gps" : "engine";
+            String kind = name.startsWith("motion-") ? "motion" : name.startsWith("gps-") ? "gps"
+                    : name.startsWith("stage-") ? "stage" : "engine";
             String stamp = name.substring(name.indexOf('-') + 1, name.indexOf('-') + 16);
             String key = (c.s3Prefix.isEmpty() ? "" : c.s3Prefix + "/") + c.thingName + "/" + stamp + "/"
                     + String.format(Locale.ROOT, "%s-%04d.csv.gz", kind, parts + 1);

@@ -478,7 +478,8 @@ public final class Motion {
     }
 
     // ------------------------------------------------------------------ the log
-    public static final String HEAD = "time,t_ms,ax,ay,az,gx_dps,gy_dps,gz_dps,long_g,lat_g,vert_g,roll_dps,pitch_dps,yaw_dps\n";
+    /** mounted (2.20.0, last so that older readers still work): 0 while the phone is being handled or has moved. */
+    public static final String HEAD = "time,t_ms,ax,ay,az,gx_dps,gy_dps,gz_dps,long_g,lat_g,vert_g,roll_dps,pitch_dps,yaw_dps,mounted\n";
 
     private void log(double wallMs, double ax, double ay, double az, double[] car) {
         String stamp = run.stamp();
@@ -521,7 +522,7 @@ public final class Motion {
         } else {
             sb.append(",,,,,,");
         }
-        sb.append('\n');
+        sb.append(',').append(mounted ? '1' : '0').append('\n');
         try {
             out.write(sb.toString());
             rows++;

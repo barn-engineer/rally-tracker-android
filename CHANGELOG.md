@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.20.0
+
+**The logs now record what stage analysis will need** (with RallyDash Cloud 1.47.0). Nothing looks different in the
+car. Anything not recorded on the first real drive can't be added afterwards, so this comes before the analysis itself.
+
+- **A stage log for each run**, next to the engine, GPS and motion logs. It has a line each time the stage timer is
+  armed, started, finished or cleared, or the stage's name or length is changed while it's in use. If the stage was
+  armed before the run began, or a new run begins in the middle of a stage, the new log says so at its start.
+- It's uploaded with the others (`stage-0001.csv.gz`), listed on the Logs page to download, and cleared out with its run.
+- **The motion log says when the phone was properly mounted**: a new last column, `mounted`, is 0 while the phone is
+  being handled or has moved in its holder. Those readings can then be left out.
+
+To deploy: publish the apps. RallyDash Cloud 1.47.0 isn't needed first: the log bucket already takes the new file.
+Then try a short drive with a stage armed, started and finished, and check that the run has all four logs. Look at
+Settings for how many motion readings a second the phone really gives (it should be about 100).
+
 ## 2.19.0
 
 - **Set-up: press any step in the bar at the top** (*1 Car*, *2 Engine data*...) to go straight to it, as well as Back

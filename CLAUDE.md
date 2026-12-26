@@ -58,7 +58,7 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.19.0 it ran **798 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.20.0 it ran **808 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. The owner's PC has no Linux in WSL (25 Dec 2026): the tests
@@ -73,9 +73,14 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 Change these in step with the other repository and note it in both changelogs: registration
 (`POST https://account.rally-tracker.co.uk/api/car/register`, `Registration.java`), the car's IoT identity
 (`veh-<guid>`, topic `RALLY/LOC/<thing>`), the tracking message format, log upload (bucket
-`rallydash-logs-<account>`, role alias `rallydash-logs`, keys under `rallydash/<thing>/<run>/`), camera recordings (`car.json` › `video` › `upload`, `POST /api/video/upload`, keys
+`rallydash-logs-<account>`, role alias `rallydash-logs`, keys under `rallydash/<thing>/<run>/`: `engine-`, `gps-`, `motion-` and, from 2.20.0, `stage-0001.csv.gz`), camera recordings (`car.json` › `video` › `upload`, `POST /api/video/upload`, keys
 under `video/<thing>/`), the layout library
 and backups, `car.json` (services, video addresses), and the APK publishing.
+
+The logs' columns are part of this too, as the cloud's stage analysis will read them (`docs/ANALYSIS-SPEC.md` in
+rallydash-cloud). From 2.20.0: the stage log is `time,t_ms,event,stage_name,len_m,elapsed_s,dist_m` (`StageLog.java`;
+event is armed, start, finish, cleared or edited; `t_ms` is on the phone's clock, as in the other logs), and the motion
+log ends with `mounted` (1/0; a log without it counts as mounted). New columns only ever go at the end.
 
 ## Not yet tried on real devices
 
@@ -84,7 +89,8 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - 2.16.0 tablets joining without the PIN in the "Add a tablet" window, and simple kiosk mode (home app + pinning);
 - 2.17.0 the controller's hotspot helper (detection may differ between phones) and the tablets' Wi-Fi page;
 - 2.18.0 uploading recordings: reading the Wi-Fi's name with the screen off and after a restart, a recording cut off by
-  a real power cut, and a real upload to S3.
+  a real power cut, and a real upload to S3;
+- 2.20.0 the stage log and the `mounted` column on a real drive, and how many motion readings a second the phone gives.
 
 ## Camera recordings (2.18.0, with rallydash-cloud 1.45.0)
 

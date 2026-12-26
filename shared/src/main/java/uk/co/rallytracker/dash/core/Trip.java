@@ -116,6 +116,8 @@ public final class Trip {
     Map<String, Object> lastResult;
     /** stage_start and stage_finish events for the tracker (not kept). */
     private final List<Map<String, String>> events = new ArrayList<>();
+    /** Changes of the stage timer for the run's stage log (not kept). */
+    private final List<StageLog.Mark> marks = new ArrayList<>();
     // not kept
     private double[] last;              // mono, ms, lat, lon, speed
     private double stillAt = -1;        // clock time of the last fix at a standstill (for start on move)
@@ -223,6 +225,7 @@ public final class Trip {
 
     private void finish(double at, double dist, boolean auto) {
         double start = ((Number) stage.get("start")).doubleValue();
+        mark("finish", at, stageName, stageLen, at - start, dist);
         stage = Json.obj("state", "stopped", "start", start, "finish", at, "dist_m", dist, "auto", auto);
         double time = Math.round((at - start) * 10) / 10.0;
         log("stage", Json.obj("start", start, "finish", at, "time_s", time, "dist_m", (double) Math.round(dist), "len_m", stageLen,
@@ -237,7 +240,29 @@ public final class Trip {
         changed = true;
     }
 
+    /** For the stage log. at is the trip meter's time; the log uses the phone's own clock, as the other logs do. */
+    private void mark(String event, double at, String name, Double len, double elapsed, double dist) {
+        if (marks.size() < 200) marks.add(new StageLog.Mark(event, at - clock.offset, name, len, elapsed, dist));
+    }
+
+    /** The changes of the stage timer since the last call. */
+    synchronized List<StageLog.Mark> takeMarks() {
+        List<StageLog.Mark> r = new ArrayList<>(marks);
+        marks.clear();
+        return r;
+    }
+
+    /** What the stage timer is doing now, for the start of a new run's stage log, or null when it isn't in use. */
+    synchronized StageLog.Mark openMark() {
+        String s = String.valueOf(stage.get("state"));
+        if (s.equals("running")) {
+            return new StageLog.Mark("start", ((Number) stage.get("start")).doubleValue() - clock.offset, stageName, stageLen, 0, 0);
+        }
+        return s.startsWith("armed") ? new StageLog.Mark("armed", clock.now() - clock.offset, stageName, stageLen, 0, 0) : null;
+    }
+
     private void event(String type, double at, String... kv) {
+        if (type.equals("stage_start")) mark("start", at, stageName, stageLen, 0, 0);
         Map<String, String> e = new LinkedHashMap<>();
         e.put("type", type);
         e.put("ms", String.valueOf(Math.round(at * 1000)));
@@ -312,8 +337,21 @@ public final class Trip {
     // ------------------------------------------------------------------ the navigator's buttons
     /** Returns a short message for the page (empty when nothing needs saying). IllegalArgumentException = refused. */
     public synchronized String command(Map<String, Object> c) {
+        Map<String, Object> was = stage;
+        String wasState = String.valueOf(was.get("state")), name = stageName;
+        Double len = stageLen;
+        boolean ran = wasState.equals("running"), inUse = ran || wasState.startsWith("armed");
+        double at = clock.now(), elapsed = ran ? at - ((Number) was.get("start")).doubleValue() : 0, dist = ran ? total() - stageTotal0 : 0;
         String msg = cmd(Json.str(c, "cmd", ""), c);
         changed = true;
+        // for the stage log: starts and finishes are marked where they happen; the rest shows in what the command changed
+        String state = String.valueOf(stage.get("state"));
+        boolean arms = stage != was && state.startsWith("armed");
+        if (inUse && (state.equals("idle") || ran && arms)) mark("cleared", at, name, len, elapsed, dist);
+        if (arms) mark("armed", at, stageName, stageLen, 0, 0);
+        else if (inUse && stage == was && !(java.util.Objects.equals(name, stageName) && java.util.Objects.equals(len, stageLen))) {
+            mark("edited", at, stageName, stageLen, elapsed, dist);
+        }
         return msg;
     }
 
