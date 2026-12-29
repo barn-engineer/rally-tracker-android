@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.21.0
+
+**The dashboard and the trip meter show the batteries of the car's devices**: the controller phone, the tablets and the
+camera phones, each with its charge and a lightning bolt while it's plugged in.
+
+- **A low battery turns red and comes first**: at 20% or less, or at 10% or less even while charging, as a weak car
+  charger can say it's charging while the battery still runs down.
+- Only devices connected now are shown. A tablet with both apps on it is shown once, and two cameras are *Cam 1* and
+  *Cam 2*.
+- On the dashboard they're on a line above the speed and gear, or beside the speed with twelve gauges. On the trip meter
+  they're beside the *Intermediate* heading.
+
+To deploy: publish the apps. A tablet or camera shows its battery once its own app has updated too. Not yet tried on real
+devices: check that each one's percentage matches what the device itself says, and that the bolt goes when it's unplugged.
+
 ## 2.20.0
 
 **The logs now record what stage analysis will need** (with RallyDash Cloud 1.47.0). Nothing looks different in the

@@ -85,6 +85,13 @@ body.t12:not(.no-gear):not(.no-speed) { --hero: calc(var(--u) * 7.2); }
 .hero .cap { display: flex; gap: calc(var(--u) * 1); align-items: baseline;
   font-size: calc(var(--u) * 2.8); margin-top: calc(var(--u) * 0.6); }
 .hero .gear, .hero .speed { padding-left: calc(var(--u) * 3); border-left: 2px solid var(--rule); align-self: stretch; align-content: end; }
+/* 2.21.0: the devices' batteries, on a line of their own above the big digits (the status line below is full). The
+   digits' height comes from what's left (cqh), so they get smaller rather than run into it */
+.hero:has(> .bats:not([hidden])) { position: relative; padding-top: calc(var(--u) * 3.4); }
+.hero .bats { position: absolute; top: 0; left: 0; right: 0; flex-wrap: nowrap; overflow: hidden; font-size: calc(var(--u) * 2.2); }
+/* twelve gauges leave no height for that line, but their smaller digits leave room beside the speed */
+body.t12 .hero:has(> .bats:not([hidden])) { padding-top: 0; }
+body.t12 .hero .bats { position: static; flex: 1 1 0; flex-wrap: wrap; }
 body.no-gear .hero .gear, body.no-speed .hero .speed { display: none; }
 .hero .rpm.flag .seg .val { color: var(--alarm-bg); }
 /* launch control: one badge beside "Engine rpm". Clutch fault (red) before limiter active before armed (green). */
@@ -182,6 +189,8 @@ body.preview .tile.picked { outline: 3px solid var(--ink); outline-offset: -3px;
   .hero .rpm { grid-column: 1 / -1; }
   .hero .speed { border-left: 0; padding-left: 0; justify-items: start; }
   body.no-gear .hero .speed { grid-column: 1 / -1; }
+  .hero:has(> .bats:not([hidden])) { padding-top: 0; }
+  .hero .bats, body.t12 .hero .bats { position: static; grid-column: 1 / -1; order: 9; justify-content: flex-start; flex-wrap: wrap; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .status { flex-wrap: wrap; padding-top: calc(var(--u) * 1); row-gap: calc(var(--u) * 1); }
   .status #hot { flex-basis: 100%; order: 9; white-space: normal; }
@@ -201,6 +210,7 @@ body.preview .tile.picked { outline: 3px solid var(--ink); outline-offset: -3px;
       <div class="seg"><span class="ghost">888</span><span class="val" id="speed">---</span></div>
       <div class="cap"><span class="lbl">Speed</span><span class="unit" id="speed-unit">mph</span></div>
     </div>
+    <div class="bats" id="bats" aria-label="Batteries" hidden></div>
     <div class="read gear">
       <div class="seg"><span class="ghost">8</span><span class="val" id="gear">-</span></div>
       <div class="cap"><span class="lbl">Gear</span></div>
@@ -225,6 +235,7 @@ body.preview .tile.picked { outline: 3px solid var(--ink); outline-offset: -3px;
 </main>
 
 <script src="fields.js"></script>
+<script src="batteries.js?v=1"></script>
 <script>
 /* ---------------------------------------------------------------------------------------------------
    The gauges: 4, 8 or 12, four per row, chosen on the settings page (Dashboard → Gauges) from the list in
@@ -358,6 +369,7 @@ function render(s) {
     el.title = el.firstChild.nextSibling.textContent + (ok ? ': working' : ': not working');
   }
   camButtons(s.camctl);
+  RallyBatteries($('bats'), s.batteries);
   setText($('ip'), ind.ip || '');   // the Pi's address on any network (the light's own spacing separates it)
   // while the Pi is its own hotspot: how to join it (you need this to reach the status page)
   const hot = $('hot'), h = s.net && s.net.hotspot;
@@ -453,7 +465,8 @@ function demo() {
       : e.clt_c >= 98 ? [{ key: 'clt', level: 'warn', text: 'Coolant ' + e.clt_c + ' °C' }] : [];
     lastMsgT = Date.now();
     render({ ecu: e, alarms, rate_hz: 10, speed: Math.round([5.6, 8.4, 11.1, 13.9, 16.4][g] * rpm / 1000),
-             link: { state: 'ok' }, ind: { ecu: true, wifi: true, gps: true, aws: t % 20 < 15 } });
+             link: { state: 'ok' }, ind: { ecu: true, wifi: true, gps: true, aws: t % 20 < 15 },
+             batteries: [{ name: 'Phone', pct: 83, charging: true }, { name: 'Dash', pct: 64 }, { name: 'Trip', pct: 18 }, { name: 'Cam', pct: 100, charging: true }] });
   }, 1000 / 15);
 }
 

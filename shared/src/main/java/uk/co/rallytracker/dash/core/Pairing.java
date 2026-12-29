@@ -27,6 +27,8 @@ import java.util.Map;
  */
 public final class Pairing {
     public static final String COOKIE = "rd_pair", HEADER = "x-rallydash-pair", APP_HEADER = "x-rallydash-app";
+    /** 2.21.0: a tablet's battery, sent with the app's own requests: "83", or "83+" while charging. */
+    public static final String BATTERY_HEADER = "x-rallydash-battery";
     public static final List<String> TYPES = Arrays.asList("dash", "trip", "display", "camera", "browser");
     static final double REQUEST_S = 300;
     static final int MAX_PENDING = 8;
@@ -40,6 +42,10 @@ public final class Pairing {
         public volatile long seen;
         /** Joined by itself, without the admin PIN (2.16.0): it can't reset the PIN. */
         public boolean auto;
+        /** 2.21.0: its battery, as it last said, and when (Mono); not kept in the file. */
+        private int batteryPct;
+        private boolean charging;
+        private double batteryT = -1;
 
         Map<String, Object> toMap(boolean withHash) {
             Map<String, Object> m = Json.obj("id", id, "name", name, "type", type, "created", created, "seen", seen, "ip", ip);
@@ -258,6 +264,40 @@ public final class Pairing {
         int n = 0;
         for (Device d : devices) if (d.here()) n++;
         return n;
+    }
+
+    // ------------------------------------------------------------------ batteries (2.21.0)
+    /** A tablet's battery, from its request's header. Anything that isn't a percentage is ignored. */
+    public synchronized void battery(Device d, String header) {
+        if (header == null || !header.trim().matches("\\d{1,3}\\+?")) return;
+        String h = header.trim();
+        boolean plus = h.endsWith("+");
+        int pct = Integer.parseInt(plus ? h.substring(0, h.length() - 1) : h);
+        if (pct > 100) return;
+        d.batteryPct = pct;
+        d.charging = plus;
+        d.batteryT = Mono.now();
+    }
+
+    /**
+     * The batteries of the tablets connected now: [{type, pct, charging}], the driver's first. A tablet with both
+     * apps on it is paired twice but has one battery: only the app that spoke last counts.
+     */
+    public synchronized List<Map<String, Object>> batteries() {
+        double now = Mono.now();
+        List<Device> on = new ArrayList<>();
+        for (Device d : devices) {
+            if (d.batteryT < 0 || now - d.batteryT > HERE_MS / 1000.0) continue;
+            Device same = null;
+            for (Device x : on) if (d.device != null && d.device.equals(x.device)) same = x;
+            if (same != null && same.batteryT >= d.batteryT) continue;
+            on.remove(same);
+            on.add(d);
+        }
+        on.sort((a, b) -> TYPES.indexOf(a.type) - TYPES.indexOf(b.type));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Device d : on) out.add(Json.obj("type", d.type, "pct", d.batteryPct, "charging", d.charging));
+        return out;
     }
 
     public synchronized boolean rename(String id, String name) {

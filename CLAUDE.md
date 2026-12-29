@@ -58,7 +58,7 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.20.0 it ran **808 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.21.0 it ran **819 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. The owner's PC has no Linux in WSL (25 Dec 2026): the tests
@@ -90,7 +90,8 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - 2.17.0 the controller's hotspot helper (detection may differ between phones) and the tablets' Wi-Fi page;
 - 2.18.0 uploading recordings: reading the Wi-Fi's name with the screen off and after a restart, a recording cut off by
   a real power cut, and a real upload to S3;
-- 2.20.0 the stage log and the `mounted` column on a real drive, and how many motion readings a second the phone gives.
+- 2.20.0 the stage log and the `mounted` column on a real drive, and how many motion readings a second the phone gives;
+- 2.21.0 the batteries shown on the dashboard and trip meter, from real tablets and a real camera phone.
 
 ## Camera recordings (2.18.0, with rallydash-cloud 1.45.0)
 

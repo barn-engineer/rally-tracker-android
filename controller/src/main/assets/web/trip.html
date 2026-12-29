@@ -46,6 +46,8 @@ button { font: inherit; color: inherit; }
 .src { font-size: 14px; color: var(--muted); text-transform: uppercase; align-self: flex-end; }
 .src.pi { color: var(--hot); font-weight: 600; }
 .spacer { flex: 1; }
+/* 2.21.0: the devices' batteries, at the end of the intermediate's heading (the top strip is full) */
+.lbl .bats { margin-left: auto; color: var(--ink); text-transform: none; letter-spacing: .02em; }
 .pill { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 2px solid var(--rule);
   border-radius: 999px; font-size: 16px; text-transform: uppercase; }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--hot); }
@@ -234,7 +236,7 @@ a { color: inherit; }
   </div>
 
   <section class="panel inter" id="interp" aria-label="Intermediate distance">
-    <div class="lbl">Intermediate <span id="mode"></span></div>
+    <div class="lbl">Intermediate <span id="mode"></span><span class="bats" id="bats" aria-label="Batteries" hidden></span></div>
     <div class="seg"><span class="ghost" id="ighost">88.88</span><span class="val" id="inter">0.00</span></div>
     <div class="live" id="live"></div>
     <div class="unit" id="iunit">km</div>
@@ -413,6 +415,7 @@ a { color: inherit; }
   <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
 </dialog>
 
+<script src="batteries.js?v=1"></script>
 <script>
 var lastPrompt = null, actx = null;   // the finish prompt (below)
 'use strict';
@@ -487,6 +490,7 @@ function render() {
   document.querySelector('meta[name=theme-color]').content = s.theme === 'night' ? '#000000' : '#C3CBB8';
   setText($('clock'), s.clock.local);
   camButtons(s.camctl);
+  RallyBatteries($('bats'), s.batteries);
   // 2.14.0: the pacenotes (with the Pacenotes service), and whether a recce is being recorded
   const pn = s.pacenotes;
   $('pnbtn').hidden = !pn;

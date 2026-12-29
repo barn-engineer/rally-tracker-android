@@ -1119,6 +1119,9 @@ public class DisplayActivity extends Activity {
         String ck = CookieManager.getInstance().getCookie(base);
         if (ck != null) c.setRequestProperty("Cookie", ck);
         c.setRequestProperty("User-Agent", agent());     // the controller tells dash and trip apart by it
+        // 2.21.0: this tablet's battery, for the dashboard and trip meter (remoteFetch sends it every few seconds)
+        String battery = uk.co.rallytracker.dash.net.Battery.header(this);
+        if (battery != null) c.setRequestProperty(uk.co.rallytracker.dash.core.Pairing.BATTERY_HEADER, battery);
         if (c instanceof javax.net.ssl.HttpsURLConnection) {
             ((javax.net.ssl.HttpsURLConnection) c).setSSLSocketFactory(Tls.pinned(prefs.pin.isEmpty() ? null : prefs.pin, null));
             ((javax.net.ssl.HttpsURLConnection) c).setHostnameVerifier(Tls.ANY_HOST);

@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.20.0";
+    public static final String VERSION = "2.21.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -396,7 +396,10 @@ public final class Engine {
             return;
         }
         req.who = d.type;
-        if (d != Pairing.LOCAL) req.device = d;
+        if (d != Pairing.LOCAL) {
+            req.device = d;
+            pairing.battery(d, req.headers.get(Pairing.BATTERY_HEADER));
+        }
         if (d != Pairing.LOCAL && !d.type.equals("camera") && cfg.adminPin.isEmpty() && req.method.equals("GET")
                 && !p.startsWith("/api/") && (p.equals("/") || !p.contains(".") || p.endsWith(".html"))) {
             // a new controller, paired with its setup code but no admin PIN yet: back to set it
@@ -933,6 +936,47 @@ public final class Engine {
     }
     Map<String, Object> cameraBrief() { return cameraBrief(1); }
 
+    // ------------------------------------------------------------------ batteries (2.21.0)
+    private Map<String, Object> ownBattery;
+    private double ownBatteryT = -1;
+
+    /**
+     * The batteries of this phone and of the tablets and camera phones connected now, for the Dash and Trip screens:
+     * [{name, pct, charging}]. A device that hasn't said (an older app) or has been gone for a minute isn't in it.
+     */
+    List<Map<String, Object>> batteries() {
+        List<Map<String, Object>> found = new ArrayList<>();
+        Map<String, Object> own;
+        synchronized (this) {
+            // the dashboard asks many times a second: no need to ask Android each time
+            if (ownBatteryT < 0 || Mono.now() - ownBatteryT > 10) {
+                ownBattery = pf.battery();
+                ownBatteryT = Mono.now();
+            }
+            own = ownBattery;
+        }
+        if (own != null) found.add(Json.obj("name", "Phone", "pct", own.get("pct"), "charging", own.get("charging")));
+        for (Map<String, Object> b : pairing.batteries()) {
+            String type = String.valueOf(b.get("type"));
+            found.add(Json.obj("name", type.equals("trip") ? "Trip" : type.equals("dash") ? "Dash" : "Tablet",
+                    "pct", b.get("pct"), "charging", b.get("charging")));
+        }
+        for (int i = 0; i < 2; i++) {
+            Map<String, Object> s = camStatus[i];
+            if (camT[i] < 0 || s == null || Mono.now() - camT[i] > 60 || !(s.get("battery") instanceof Number)) continue;
+            int pct = Math.max(0, Math.min(100, ((Number) s.get("battery")).intValue()));
+            found.add(Json.obj("name", "Cam", "pct", pct, "charging", Boolean.TRUE.equals(s.get("charging"))));
+        }
+        // two of a kind (two cameras, say): numbered, so they can be told apart
+        Map<String, Integer> of = new java.util.HashMap<>(), at = new java.util.HashMap<>();
+        for (Map<String, Object> b : found) of.merge((String) b.get("name"), 1, Integer::sum);
+        for (Map<String, Object> b : found) {
+            String n = (String) b.get("name");
+            if (of.get(n) > 1) b.put("name", n + " " + at.merge(n, 1, Integer::sum));
+        }
+        return found;
+    }
+
     /** AWS fields video, video_kbps and video_rec (camera 1), and video2... (camera 2): for the web app's "Watch live". */
     Map<String, String> videoForAws() {
         Map<String, String> m = null;
@@ -1288,6 +1332,7 @@ public final class Engine {
         m.put("crew", crewStatus());
         m.put("remote", remote.brief());
         m.put("camctl", camControls());
+        m.put("batteries", batteries());
         m.put("pacenotes", services.on("pacenotes") ? recce.brief() : null);
         return m;
     }
@@ -1315,7 +1360,7 @@ public final class Engine {
                 "alarms", fresh ? Speeduino.alarms(ecu, c) : Collections.emptyList(),
                 "speed", spd == null ? null : (double) Math.round(spd), "cam", null, "log", logger.status(),
                 "ind", ind, "camera", cameraBrief(), "theme", st.theme, "net", null, "time", System.currentTimeMillis() / 1000.0,
-                "run_id", runId, "alert", alert(), "cfg_rev", dashRev(c), "camctl", camControls(), "mo", motion.now(), "gpsd", gpsDash());
+                "run_id", runId, "alert", alert(), "cfg_rev", dashRev(c), "camctl", camControls(), "batteries", batteries(), "mo", motion.now(), "gpsd", gpsDash());
     }
 
     private Config revOf;
@@ -1637,6 +1682,7 @@ public final class Engine {
                     }
                     if (p.startsWith("/fonts/") && p.indexOf("..") < 0 && asset(res, p.substring(1))) return;
                     if (p.equals("/fields.js") && asset(res, "fields.js")) return;
+                    if (p.equals("/batteries.js") && asset(res, "batteries.js")) return;
                     if (p.equals("/qrcode.js") && asset(res, "qrcode.js")) return;
                     if (p.startsWith("/logs/")) {
                         String name = p.substring(6);
@@ -1978,6 +2024,7 @@ public final class Engine {
         if (req.method.equals("GET")) {
             if (p.equals("/") || p.equals("/index.html") || p.equals("/trip")) { asset(res, "trip.html"); return; }
             if (p.startsWith("/fonts/") && p.indexOf("..") < 0 && asset(res, p.substring(1))) return;
+            if (p.equals("/batteries.js") && asset(res, "batteries.js")) return;
             if (p.equals("/api/state")) { res.json(200, trip.snapshot()); return; }
             if (p.equals("/api/remote")) { res.json(200, remote.state()); return; }
             if (p.equals("/api/stream")) { stream(req, res, 0.2, this::tripSnapshot); return; }

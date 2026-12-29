@@ -108,6 +108,7 @@ public final class Tests {
         cameraUpdate();
         recSwitch();
         whoIsHere();
+        batteries();
         deadConnection();
         adminOnly();
         camUpload();
@@ -2143,6 +2144,64 @@ public final class Tests {
         } finally {
             e.stop();
         }
+    }
+
+    /** 2.21.0: the devices' batteries, in what the dashboard and trip meter are sent. */
+    @SuppressWarnings("unchecked")
+    static void batteries() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("bat").toFile(), f = new File(dir, "pairing.json");
+        String tag = Pairing.deviceTag("a1b2");
+        Pairing p = new Pairing(f);
+        String dash = p.add("Dash tablet", "dash", "10.0.0.2", tag), trip = p.add("Trip tablet", "trip", "10.0.0.3", Pairing.deviceTag("c3d4"));
+        p.battery(p.check(trip, null), "18");
+        p.battery(p.check(dash, null), "83+");
+        List<Map<String, Object>> l = p.batteries();
+        check(l.size() == 2 && l.get(0).equals(Json.obj("type", "dash", "pct", 83, "charging", true))
+                && l.get(1).equals(Json.obj("type", "trip", "pct", 18, "charging", false)), "battery: each tablet's, the driver's first: " + l);
+        for (String bad : new String[]{null, "", "101", "-5", "83%", "<b>", "9999"}) p.battery(p.check(dash, null), bad);
+        check(p.batteries().equals(l), "battery: nonsense is ignored");
+        check(!Json.write(p.devices()).contains("83"), "battery: not kept with the pairing");
+        String both = p.add("Trip tablet", "trip", "10.0.0.2", tag);
+        Thread.sleep(20);
+        p.battery(p.check(both, null), "82");
+        l = p.batteries();
+        check(l.size() == 2 && l.stream().noneMatch(b -> "dash".equals(b.get("type"))), "battery: one tablet with both apps is counted once: " + l);
+
+        final Engine e = controller(dir);
+        try {
+            check(e.dashSnapshot().get("batteries").equals(Collections.emptyList()), "battery: none known yet");
+            Http.Request q = new Http.Request();
+            q.method = "GET"; q.path = "/api/remote"; q.remote = java.net.InetAddress.getByName("10.0.0.3");
+            q.headers.put(Pairing.HEADER, trip);
+            q.headers.put(Pairing.BATTERY_HEADER, "47+");
+            java.lang.reflect.Method guard = Engine.class.getDeclaredMethod("guard", Http.Request.class, Http.Response.class, Http.Handler.class, String.class);
+            java.lang.reflect.Method snap = Engine.class.getDeclaredMethod("tripSnapshot");
+            guard.setAccessible(true); snap.setAccessible(true);
+            Http.Handler nothing = (a, b) -> { };
+            guard.invoke(e, q, response(new ByteArrayOutputStream()), nothing, "trip");
+            q.headers.put(Pairing.HEADER, "not-a-paired-device-key");
+            q.headers.put(Pairing.BATTERY_HEADER, "5");
+            guard.invoke(e, q, response(new ByteArrayOutputStream()), nothing, "trip");
+            e.cameraFeed(Json.obj("slot", 1, "battery", 91, "charging", false), "x");
+            Object got = e.dashSnapshot().get("batteries");
+            check(got.equals(Arrays.asList(Json.obj("name", "Trip", "pct", 47, "charging", true), Json.obj("name", "Cam", "pct", 91, "charging", false))),
+                    "battery: a paired tablet's and the camera's: " + got);
+            check(((Map<String, Object>) snap.invoke(e)).get("batteries").equals(got), "battery: the same on the trip meter");
+            e.cameraFeed(Json.obj("slot", 2, "battery", 30, "charging", true), "y");
+            check(Json.write(e.dashSnapshot().get("batteries")).contains("Cam 1") && Json.write(e.dashSnapshot().get("batteries")).contains("Cam 2"), "battery: two cameras are numbered");
+            e.cameraFeed(Json.obj("slot", 1), "x");
+            check(((List<Object>) e.dashSnapshot().get("batteries")).size() == 2, "battery: an older camera app, which doesn't say, is left out");
+        } finally {
+            e.stop();
+        }
+        DesktopPlatform own = new DesktopPlatform(java.nio.file.Files.createTempDirectory("bat2").toFile(), dir);
+        own.battery = Json.obj("pct", 76, "charging", true);
+        Engine e2 = new Engine(own);
+        check(e2.dashSnapshot().get("batteries").equals(Arrays.asList(Json.obj("name", "Phone", "pct", 76, "charging", true))), "battery: the controller's own");
+        FakeCam fc = new FakeCam(java.nio.file.Files.createTempDirectory("bat3").toFile());
+        fc.device = Json.obj("battery", 40, "charging", true);
+        Map<String, Object> brief = new CamEngine(fc).brief();
+        check(Integer.valueOf(40).equals(brief.get("battery")) && Boolean.TRUE.equals(brief.get("charging")), "battery: the camera sends its own");
     }
 
     @SuppressWarnings("unchecked")

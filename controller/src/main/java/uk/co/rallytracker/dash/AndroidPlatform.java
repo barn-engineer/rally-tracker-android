@@ -111,6 +111,9 @@ final class AndroidPlatform implements Platform {
         return false;
     }
 
+    @Override
+    public Map<String, Object> battery() { return uk.co.rallytracker.dash.net.Battery.read(ctx); }
+
     @SuppressLint("MissingPermission")
     @Override
     public List<Map<String, Object>> btDevices() {

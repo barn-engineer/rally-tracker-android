@@ -28,6 +28,9 @@ public interface Platform {
      */
     default Map<String, Object> network() { return new java.util.LinkedHashMap<>(); }
 
+    /** 2.21.0: this device's battery: {pct, charging}, or null where it has none or can't tell (a computer). */
+    default Map<String, Object> battery() { return null; }
+
     /** The paired Bluetooth devices: [{name, address}], empty when Bluetooth is off or not allowed. */
     List<Map<String, Object>> btDevices();
 

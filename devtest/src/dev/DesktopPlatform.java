@@ -16,6 +16,8 @@ public final class DesktopPlatform implements Platform {
     public File logDir() { return logs; }
     public byte[] asset(String p) throws IOException { return java.nio.file.Files.readAllBytes(new File(web, p).toPath()); }
     public String localIp() { return "127.0.0.1"; }
+    public Map<String, Object> battery = null;
+    public Map<String, Object> battery() { return battery; }
     public boolean networkUp() { return true; }
     public List<Map<String, Object>> btDevices() {
         return Collections.singletonList(Json.obj("name", "HC-05", "address", "98:D3:31:F5:12:34"));

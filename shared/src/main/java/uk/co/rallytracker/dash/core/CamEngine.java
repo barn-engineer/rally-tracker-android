@@ -777,9 +777,17 @@ public final class CamEngine {
 
     /** What the controller is told (and shows on its status page, and sends to AWS). */
     public synchronized Map<String, Object> brief() {
+        // 2.21.0: this phone's battery, for the Dash and Trip screens. This goes five times a second: read it now and then
+        if (deviceT < 0 || Mono.now() - deviceT > 10) {
+            device = pf.device();
+            deviceT = Mono.now();
+        }
         return Json.obj("state", state, "message", message, "kbps", state.equals("live") ? kbpsNow : null,
-                "rec", recording, "port", PORT, "version", VERSION, "slot", s.slot);
+                "rec", recording, "port", PORT, "version", VERSION, "slot", s.slot,
+                "battery", device == null ? null : device.get("battery"), "charging", device == null ? null : device.get("charging"));
     }
+    private Map<String, Object> device;
+    private double deviceT = -1;
 
     // ------------------------------------------------------------------ the overlay
     private void updateOverlay(double now) {
