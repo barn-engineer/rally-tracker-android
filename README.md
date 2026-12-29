@@ -208,8 +208,8 @@ libraries, not apps. Nothing to choose there.
 
 ## The admin PIN, and setting up
 
-The controller's own screen only shows its status and its address. Everything else is set up from the **dash or
-trip tablet** (the RallyDash Dash or Trip app), or from a laptop or phone browser, on the car's Wi-Fi. No laptop is
+The controller's own screen shows whether the car is being tracked (with the switch for it), what's connected, and its
+address. Everything else is set up from the **dash or trip tablet** (the RallyDash Dash or Trip app), or from a laptop or phone browser, on the car's Wi-Fi. No laptop is
 needed: the tablets do it all.
 
 1. **First start.** The controller's screen shows a 6-digit **setup code** (and its address, for a laptop). Its

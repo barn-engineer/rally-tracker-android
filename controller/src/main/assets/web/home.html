@@ -7,7 +7,7 @@
 <style>
 @font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
 @font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
-:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909; --bad: #FF5A4E; color-scheme: dark; }
+:root { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909; --bad: #FF5A4E; --good: #6BE07E; --warn: #FFCF66; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 500 20px/1.35 "Barlow Condensed", "Arial Narrow", sans-serif; }
@@ -47,6 +47,36 @@ input { font: inherit; font-size: 32px; letter-spacing: .2em; color: var(--ink);
 .qrs [hidden] { display: none; }
 .code { font-size: clamp(40px, 9vw, 72px); font-weight: 600; letter-spacing: .06em; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .recovery { font-size: clamp(34px, 7vw, 60px); font-weight: 600; letter-spacing: .08em; margin: 10px 0; }
+/* 2.22.0: the car's tracking, readable from across the car: the colour and the big word are what is really happening;
+   the switch below is only what was asked for */
+.track { --c: var(--muted); border: 3px solid var(--c); background: var(--surface); padding: 14px 16px; margin-bottom: 12px; }
+.track.good { --c: var(--good); } .track.warn { --c: var(--warn); } .track.bad { --c: var(--bad); }
+.track h2 { margin: 0; }
+.track .word { display: flex; align-items: center; gap: 14px; font-size: clamp(34px, 9vw, 60px); font-weight: 600; line-height: 1.05; color: var(--c); margin: 4px 0; }
+.track .word i { flex: none; width: .62em; height: .62em; border-radius: 50%; border: 4px solid var(--c); }
+.track.good .word i, .track.bad .word i, .track.warn .word i { background: var(--c); }
+.track.bad .word i { border-radius: 4px; }        /* square when it's wrong: not by colour alone */
+@media (prefers-reduced-motion: no-preference) { .track.good .word i { animation: beat 2s ease-in-out infinite; } }
+@keyframes beat { 50% { opacity: .35; } }
+.switch { display: grid; grid-template-columns: 1fr 1fr; max-width: 460px; margin-top: 12px; border: 2px solid var(--muted); }
+.switch button { border: 0; min-height: 68px; font-size: 26px; color: var(--muted); }
+.switch button[aria-checked="true"] { color: #000; background: var(--muted); }
+.switch #locOn[aria-checked="true"] { background: var(--ink); }      /* not green: that means it is working */
+.switch button:disabled { opacity: .5; }
+.sure { border-top: 2px solid var(--rule); margin-top: 12px; padding-top: 4px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.tl { background: var(--surface); border-left: 6px solid var(--bad); padding: 8px 12px; }
+.tl.on { border-left-color: var(--good); }
+.tl b { display: block; font-weight: 600; color: var(--muted); font-size: 18px; }
+.tl span { font-size: 24px; font-weight: 600; color: var(--bad); }
+.tl.on span { color: var(--good); }
+details.card > summary { cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; gap: 10px; list-style: none; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary::before { content: "+"; width: .7em; font-size: 28px; line-height: 1; color: var(--muted); }
+details.card[open] > summary::before { content: "\2013"; }
+details.card > summary .muted { font-weight: 500; margin-left: auto; }
+details.card > summary:focus-visible { outline: 3px solid var(--ink); }
+body.lost .track, body.lost .tiles { opacity: .35; }
 label.check { flex-direction: row; align-items: center; gap: 12px; color: var(--ink); font-size: 20px; }
 label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(--ink); }
 </style>
@@ -55,6 +85,9 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
 <main>
   <header><h1 id="title">RallyDash controller</h1><span class="muted" id="ver"></span>
     <a class="hlink" href="/apps" id="toApps">Apps and updates</a></header>
+
+  <p class="bad" id="lost" hidden>This screen has lost touch with RallyDash on this phone. Close the app and open it again.</p>
+  <div class="card hot" id="pending" hidden></div>
 
   <!-- registering this phone as the car (2.7.5): from the account site's set-up link, which opens the app with the
        code (rallydash://register?code=...), or the code typed in here -->
@@ -72,12 +105,28 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
     </div>
   </section>
 
-  <!-- sending the car's location (2.8.1): off when installed -->
+  <!-- 2.22.0: is the car being tracked? First, as it's what this screen is looked at for -->
   <section id="loc" hidden>
-    <div class="card">
-      <h2>Car's location</h2>
-      <p id="locText"></p>
-      <div class="row"><button class="primary" id="locGo"></button></div>
+    <div class="track" id="track">
+      <h2>Tracking</h2>
+      <div class="word" role="status"><i></i><span id="trkWord"></span></div>
+      <p id="trkText"></p>
+      <div class="switch" role="radiogroup" aria-label="Send the car's location">
+        <button role="radio" id="locOff" aria-checked="false">Off</button><button role="radio" id="locOn" aria-checked="false">On</button>
+      </div>
+      <div class="sure" id="locSure" hidden>
+        <p>Stop tracking? The Rally Tracker stops showing this car until it's turned on again.</p>
+        <div class="row"><button class="primary" id="locYes">Yes, stop</button><button id="locNo">Keep tracking</button></div>
+      </div>
+      <p class="bad" id="locMsg"></p>
+    </div>
+  </section>
+
+  <section id="status" hidden>
+    <div class="tiles" id="tiles"></div>
+    <div class="card" id="runCard" hidden>
+      <span id="runline"></span>
+      <div class="row"><button id="endrun">End the run</button></div>
     </div>
   </section>
 
@@ -104,14 +153,14 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
 
   <!-- after: the address, lights, pairing requests -->
   <section id="main" hidden>
-    <div class="card hot" id="pending" hidden></div>
-    <div class="card">
-      <h2>Set up and manage from the dash or trip tablet</h2>
+    <details class="card">
+      <summary>Settings and set-up</summary>
+      <p><b>Use the dash or trip tablet.</b></p>
       <p class="muted">Its menu (hold the dashboard, or the trip meter's SET › This tablet) has the settings and the setup. Or, in a laptop's browser on the car's Wi-Fi, open:</p>
       <div class="addr" id="addr">…</div>
       <p class="muted" id="next"></p>
       <p class="muted" id="appsLine"></p>
-    </div>
+    </details>
   </section>
 
   <!-- 2.17.0: not on a Wi-Fi network and the hotspot off: nothing can reach this phone -->
@@ -133,8 +182,8 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
 
   <!-- 2.16.0: adding a tablet: the car's Wi-Fi and the apps as QR codes, and the window in which they join by themselves -->
   <section id="join" hidden>
-    <div class="card">
-      <h2>Add a tablet</h2>
+    <details class="card" id="joinBox">
+      <summary>Add a tablet <span class="muted" id="joinSum"></span></summary>
       <div class="qrs">
         <figure id="wifiFig" hidden><figcaption>1. Join the car's Wi-Fi: point the tablet's camera here</figcaption>
           <img id="wifiQr" alt="QR code that joins the car's Wi-Fi" width="200" height="200"><span class="muted" id="wifiName"></span></figure>
@@ -150,7 +199,7 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
         <div class="row"><button id="wfSave">Save, and show its QR code</button><span class="muted" id="wfMsg"></span></div>
       </div>
       <div class="row"><button id="joinGo">Add a tablet</button></div>
-    </div>
+    </details>
   </section>
 
   <!-- this phone's own update, kept by the controller (from RallyDash) -->
@@ -163,28 +212,24 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
     </div>
   </section>
 
-  <section id="status" hidden>
-    <div class="card">
-      <h2>Status</h2>
-      <div class="lights" id="lights"></div>
-      <p class="muted" id="runline"></p>
-      <div class="row"><button id="endrun">End the run</button></div>
-      <p class="muted" id="remoteLine"></p>
-      <p class="muted" id="key"></p>
-    </div>
-    <div class="card" id="svcCard" hidden>
-      <h2>Services</h2>
-      <div id="svcList"></div>
-      <p class="muted" id="svcNote"></p>
-    </div>
-  </section>
+  <details class="card" id="svcCard" hidden>
+    <summary>Services <span class="muted" id="svcSum"></span></summary>
+    <div id="svcList"></div>
+    <p class="muted" id="svcNote"></p>
+  </details>
+
+  <details class="card" id="about" hidden>
+    <summary>About this controller</summary>
+    <p class="muted" id="remoteLine"></p>
+    <p class="muted" id="key"></p>
+  </details>
 
 </main>
 <script src="/qrcode.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-let H = null;
+let H = null, OPENED = false;
 
 async function post(path, body) {
   try {
@@ -227,11 +272,54 @@ async function register(code, replace) {
 }
 $('regForm').onsubmit = e => { e.preventDefault(); register($('regCode').value.trim().toUpperCase(), false); };
 
+let TIMER = 0, FAILS = 0;
 async function load() {
-  try { H = await (await fetch('/api/home', { cache: 'no-store' })).json(); } catch (_) { setTimeout(load, 1500); return; }
-  render();
-  setTimeout(load, 2000);
+  clearTimeout(TIMER);          // pressing a button asks at once: still only one timer
+  try {
+    H = await (await fetch('/api/home', { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined })).json();
+    FAILS = 0;
+  } catch (_) { FAILS++; }
+  // an old answer mustn't go on saying the car is being tracked
+  $('lost').hidden = FAILS < 3;
+  document.body.classList.toggle('lost', FAILS >= 3);
+  clearTimeout(TIMER);
+  TIMER = setTimeout(load, FAILS ? 1500 : 2000);
+  if (!FAILS) render();
 }
+
+// ---- 2.22.0: tracking. The big word is what is really happening; the switch is what was asked for
+const saved = n => n > 1 ? n + ' updates are' : n === 1 ? '1 update is' : 'Updates are';
+function tracking(h) {
+  const t = h.tracking || {}, q = t.queue || 0;
+  const [cls, word, text] = {
+    off: ['', 'Off', 'This car isn\u2019t on the Rally Tracker.'],
+    unpaid: ['warn', 'No service', 'Switched on, but this car hasn\u2019t got the Tracking service, so nothing is sent.'],
+    disabled: ['bad', 'Not sending', 'The connection to RallyDash is switched off in Settings.'],
+    offline: ['bad', 'Not connected', saved(q) + ' being kept on this phone, to send when the internet is back.' + (t.gps ? '' : ' There\u2019s no GPS signal either.')],
+    no_gps: ['warn', 'No GPS signal', 'Connected to RallyDash, but the phone doesn\u2019t know where it is. It needs a view of the sky.'],
+    starting: ['warn', 'Starting', 'Connected, with GPS. Waiting for RallyDash to receive the first position.'],
+    sending: ['good', 'Sending', q > 5 ? 'Catching up: ' + q + ' saved updates still to go.' : 'RallyDash received the car\u2019s position ' + (t.sent_s > 2 ? t.sent_s + ' seconds ago.' : 'just now.')]
+  }[t.state] || ['', '\u2026', ''];
+  $('track').className = 'track ' + cls;
+  if ($('trkWord').textContent !== word) $('trkWord').textContent = word;     // a screen reader says it only when it changes
+  $('trkText').textContent = text;
+  $('locOn').setAttribute('aria-checked', String(!!h.send_location));
+  $('locOff').setAttribute('aria-checked', String(!h.send_location));
+  if (!h.send_location) $('locSure').hidden = true;
+}
+async function setLocation(on) {
+  $('locSure').hidden = true; $('locMsg').textContent = '';
+  $('locOn').disabled = $('locOff').disabled = true;
+  const r = await post('/api/settings', { send_location: on });
+  $('locOn').disabled = $('locOff').disabled = false;
+  if (!r.ok) $('locMsg').textContent = 'That didn\u2019t work: ' + (r.message || 'try again');
+  load();
+}
+$('locOn').onclick = () => { $('locSure').hidden = true; if (H && !H.send_location) setLocation(true); };
+// asked on the page: the app shows no confirm() boxes, so the old Stop button never got a yes
+$('locOff').onclick = () => { if (H && H.send_location) { $('locSure').hidden = false; $('locSure').scrollIntoView({ block: 'nearest' }); } };
+$('locYes').onclick = () => setLocation(false);
+$('locNo').onclick = () => { $('locSure').hidden = true; };
 
 function render() {
   const h = H;
@@ -255,18 +343,8 @@ function render() {
     } catch (_) { /* not in the app */ }
   }
   if (REG_CODE && !REG_BUSY) { const c = REG_CODE; REG_CODE = null; $('regCode').value = c; register(c, false); }
-  // the car's location: off when installed, on here (or in Settings, or from the account site)
   $('loc').hidden = !h.registered;
-  $('locText').textContent = h.send_location
-    ? (h.tracking_paid ? 'Being sent to the Rally Tracker.' : 'Switched on, but this car hasn\u2019t got the Tracking service, so nothing is sent.')
-    : 'Not being sent. Turn it on to show this car on the Rally Tracker' + (h.tracking_paid ? '.' : ' (it also needs the Tracking service).');
-  $('locGo').textContent = h.send_location ? 'Stop sending the location' : 'Send the location';
-  $('locGo').className = h.send_location ? '' : 'primary';
-  $('locGo').onclick = async () => {
-    if (h.send_location && !confirm('Stop sending the car\u2019s location? The Rally Tracker stops showing it until it\u2019s turned on again.')) return;
-    await post('/api/settings', { send_location: !h.send_location });
-    load();
-  };
+  tracking(h);
 
   // the tablets come after registering (the car's apps come with it): until then, only the Register box
   $('first').hidden = h.pin_set || !h.registered;
@@ -299,10 +377,13 @@ function render() {
   $('joinLine').textContent = joinText;
   $('joinFirst').textContent = h.auto_join && left > 0 ? '' : '(press Add a tablet below first)';
   $('join').hidden = !h.registered;
+  $('joinSum').textContent = left > 0 ? 'on for ' + Math.ceil(left / 60) + ' min' : '';
+  // open while the car is being set up, as that's the next step; after that, only when it's wanted
+  if (!OPENED) { OPENED = true; $('joinBox').open = !h.pin_set; }
   $('joinGo').hidden = !h.auto_join || left > 0;      // already taking new tablets: nothing to press
   $('appsWait').hidden = !!(h.apps_ready);
   $('main').hidden = !h.pin_set;
-  $('status').hidden = false;
+  $('status').hidden = $('about').hidden = false;
   $('addr1').textContent = $('addr').textContent = addr;
   $('setupcode').textContent = h.setup_code ? h.setup_code.replace(/(\d{3})(\d{3})/, '$1 $2') : '…';
   $('next').textContent = (h.setup_done ? '' : 'Next: finish setting up this car from the dash or trip tablet (menu › Set up the controller). ')
@@ -317,26 +398,32 @@ function render() {
   $('update').hidden = !h.update || !window.RallyDashController;
   if (h.update) $('updText').textContent = 'RallyDash Controller ' + h.update + ' is here (this is ' + h.version + ').';
   $('appsLine').textContent = h.address ? 'Apps for the car\u2019s tablets and camera: ' + h.address.replace(/\/$/, '') + '/apps' : '';
-  // the lights
-  const ind = h.ind || {}, L = [['ECU', ind.ecu], ['GPS', ind.gps], ['Online', ind.aws], ['Wi-Fi', ind.wifi], ['Camera', ind.cam]];
-  // 2.17.0: the hotspot's light, when this phone isn't on a Wi-Fi network (so the hotspot is the car's Wi-Fi)
-  if (h.net && 'hotspot' in h.net && !h.net.wifi) L.push(['Hotspot', h.net.hotspot]);
+  // what's connected, each in words
+  const ind = h.ind || {}, L = [['RallyDash', ind.aws, 'Connected', 'Not connected'], ['GPS', ind.gps, 'Good', 'No signal']];
+  if (h.source !== 'none') L.push(['Engine data', ind.ecu, 'Receiving', 'None']);
+  // 2.17.0: the hotspot, when this phone isn't on a Wi-Fi network (so the hotspot is the car's Wi-Fi)
+  if (h.net && 'hotspot' in h.net && !h.net.wifi) L.push(['Hotspot', h.net.hotspot, 'On', 'Off']);
+  else L.push(['Wi-Fi', ind.wifi, 'Connected', 'Not connected']);
+  L.push(['Camera', ind.cam, 'Connected', 'Not connected']);
   const html = L.filter(x => x[1] !== null && x[1] !== undefined)
-    .map(x => '<span class="light ' + (x[1] ? 'on' : 'off') + '"><i></i>' + x[0] + '</span>').join('');
-  if ($('lights').innerHTML !== html) $('lights').innerHTML = html;
+    .map(x => '<div class="tl' + (x[1] ? ' on' : '') + '"><b>' + x[0] + '</b><span>' + (x[1] ? x[2] : x[3]) + '</span></div>').join('');
+  if ($('tiles').innerHTML !== html) $('tiles').innerHTML = html;
   // the car's services (from its RallyDash account)
   const sv = h.services;
   $('svcCard').hidden = !(sv && sv.managed);
   if (sv && sv.managed) {
     const cls = { on: 'on', grace: 'warn', stopping: 'warn', off: 'off' };
-    const rows = Object.values(sv.services).map(x => '<div class="svc"><span class="light ' + (cls[x.state] || 'off') + '"><i></i>'
+    const all = Object.values(sv.services), due = all.filter(x => x.state === 'grace' || x.state === 'stopping').length;
+    $('svcSum').textContent = due ? due + (due > 1 ? ' need' : ' needs') + ' attention' : all.filter(x => x.state === 'on').length + ' on';
+    const rows = all.map(x => '<div class="svc"><span class="light ' + (cls[x.state] || 'off') + '"><i></i>'
       + x.name + '</span> <span class="muted">' + x.message.replace(/</g, '&lt;') + '</span></div>').join('');
     if ($('svcList').innerHTML !== rows) $('svcList').innerHTML = rows;
     $('svcNote').textContent = (sv.checked_ms ? 'Checked with the RallyDash account ' + new Date(sv.checked_ms).toLocaleString('en-GB',
       { dateStyle: 'medium', timeStyle: 'short' }) : 'Not checked with the RallyDash account yet') + '. Change them on the account site (Services).';
   }
   const run = (h.run || {}).run;
-  $('runline').textContent = run ? 'Logging: run ' + run : 'Not logging (no run)';
+  $('runCard').hidden = !run;
+  $('runline').textContent = run ? 'Logging run ' + run : '';
   // devices asking to pair (with the code they show)
   const p = $('pending');
   const sig = JSON.stringify((h.pending || []).map(x => x.id));
@@ -384,6 +471,7 @@ $('endrun').onclick = async ev => {
   if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'End the run: sure?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'End the run'; }, 4000); return; }
   await post('/api/end_run');
   b.dataset.sure = ''; b.textContent = 'Run ended';
+  setTimeout(() => { b.textContent = 'End the run'; }, 4000);
 };
 load();
 </script>

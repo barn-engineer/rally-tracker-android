@@ -1831,6 +1831,9 @@ public final class Tests {
         long end = System.currentTimeMillis() + 15000;
         while (System.currentTimeMillis() < end && ((Number) t.status().get("sent")).intValue() < 30) Thread.sleep(100);
         Map<String, Object> st = t.status();
+        check("sending".equals(t.positionStatus(true).get("state")) && ((Number) t.positionStatus(true).get("sent_s")).intValue() < 10,
+                "the controller's screen: sending, once acknowledged: " + t.positionStatus(true));
+        check("no_gps".equals(t.positionStatus(false).get("state")), "the controller's screen: no GPS");
         check("connected".equals(st.get("state")) && ((Number) st.get("sent")).intValue() == 30 && ((Number) st.get("queue")).intValue() == 0,
                 "all sent to the broker: " + st);
         check(t.managed(), "listening for the account site");
@@ -1932,9 +1935,16 @@ public final class Tests {
         check(((Number) t.status().get("made")).intValue() == 1, "location off: a crew message still goes");
         check(String.valueOf(t.status().get("message")).contains("Crew messages still go") && Boolean.FALSE.equals(t.status().get("positions")),
                 "location off: the status says so: " + t.status().get("message"));
+        check("off".equals(t.positionStatus(true).get("state")), "the controller's screen: tracking off");
+        t.setPositionGate(() -> true);
+        check("offline".equals(t.positionStatus(true).get("state")) && ((Number) t.positionStatus(true).get("queue")).intValue() == 1
+                && t.positionStatus(true).get("sent_s") == null, "the controller's screen: switched on isn't sending: " + t.positionStatus(true));
+        t.setPositionGate(() -> false);
         t.setGate(() -> false);                // no Tracking
         t.sendNow(null);
         check(((Number) t.status().get("made")).intValue() == 1, "no Tracking: nothing goes");
+        t.setPositionGate(() -> true);
+        check("unpaid".equals(t.positionStatus(true).get("state")), "the controller's screen: no Tracking service");
         t.stop();
     }
 

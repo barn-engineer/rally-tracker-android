@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.21.0";
+    public static final String VERSION = "2.22.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -712,6 +712,7 @@ public final class Engine {
         Map<String, Object> snap = dashSnapshot();
         return Json.obj("version", VERSION, "vehicle", c.vehicleName, "registered", Certs.present(new File(pf.filesDir(), "certs")),
                 "apps_ready", hasTabletApp(), "send_location", cfg.sendLocation, "tracking_paid", services.on("tracking"),
+                "tracking", tracker.positionStatus(gpsFresh()), "source", c.source(),
                 "remote", Json.obj("online", tracker.managed(), "last_ms", manage.lastMs()),
                 "pin_set", !c.adminPin.isEmpty(), "setup_code", setupCode(), "setup_done", c.setupDone,
                 "address", ip == null ? null : "https://" + ip + ":" + dashPort() + "/", "trip_address", ip == null ? null : "https://" + ip + ":" + tripPort() + "/",

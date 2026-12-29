@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.22.0
+
+**The controller's own screen is simpler, and says plainly whether the car is being tracked.**
+
+- **Tracking is at the top, with one big word** in a coloured box: *Sending* (green), *Starting* or *No GPS signal*
+  (yellow), *Not connected* (red) or *Off*. It only says *Sending* when RallyDash has confirmed that it received a
+  position in the last few seconds. Before, it said *Being sent* whenever tracking was switched on, even with no signal.
+- **When there's no internet**, it says how many updates the phone is keeping to send later.
+- **An Off / On switch replaces the stop and start button.** The lit half is how it's set now.
+- **Turning tracking off works from this screen.** The old Stop button asked "are you sure?" in a pop-up box, which the
+  app never showed, so nothing happened. It now asks on the page itself.
+- **What's connected is in words**: RallyDash, GPS, engine data, Wi-Fi or hotspot, and camera.
+- The rest (settings and set-up, adding a tablet, services, about) is folded away: press a line to open it. *End the
+  run* only shows during a run.
+- If the screen loses touch with the app behind it, it says so rather than going on showing the last answer.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. To try it on the phone: turn tracking off and on, then
+turn mobile data off for a minute and back on, and check that it says *Not connected*, then *Sending*.
+
 ## 2.21.0
 
 **The dashboard and the trip meter show the batteries of the car's devices**: the controller phone, the tablets and the

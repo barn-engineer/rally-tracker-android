@@ -315,6 +315,26 @@ public final class Tracker {
                 "certs", Certs.present(certDir));
     }
 
+    /** 2.22.0: when a position last reached RallyDash (acknowledged), as Mono; -1: not since the app started. */
+    private volatile double positionSentT = -1;
+
+    /**
+     * 2.22.0: what is really happening to the car's position, for the controller's own screen: {state, queue, sent_s}.
+     * "sending" only when RallyDash has acknowledged one lately: being connected, or switched on, isn't enough.
+     */
+    public Map<String, Object> positionStatus(boolean gps) {
+        Config c = cfg;
+        double t = positionSentT, ago = t < 0 ? -1 : Mono.now() - t;
+        double gap = Math.max(c.minIntervalS, 1 / c.awsHz);
+        String state = !positions.getAsBoolean() ? "off"
+                : !gate.getAsBoolean() ? "unpaid"
+                : !c.tracker ? "disabled"
+                : !awsOk() ? "offline"
+                : !gps ? "no_gps"
+                : ago >= 0 && ago < 10 + 2 * gap ? "sending" : "starting";
+        return Json.obj("state", state, "gps", gps, "queue", outbox.size(), "sent_s", ago < 0 ? null : Math.round(ago));
+    }
+
     public boolean awsOk() {
         Sender s = sender;
         return s != null && "connected".equals(s.state);
@@ -393,6 +413,8 @@ public final class Tracker {
                         }
                         outbox.ack((Long) batch.get(batch.size() - 1)[1], batch.size());
                         sent += batch.size();
+                        // crew messages can go without a position: they don't count as the car being shown
+                        for (Object[] b : batch) if (((String) b[0]).contains("\"lat\"")) { positionSentT = Mono.now(); break; }
                     }
                     if (!stopping && !restart) throw new IOException(m.closeReason());
                 } catch (IOException e) {
