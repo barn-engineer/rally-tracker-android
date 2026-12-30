@@ -6,4 +6,4 @@ public abstract class Context { public ContentResolver getContentResolver(){retu
  public abstract android.content.pm.PackageManager getPackageManager();
  public abstract ComponentName startForegroundService(Intent i); public abstract ComponentName startService(Intent i);
  public abstract Intent registerReceiver(BroadcastReceiver r, IntentFilter f); public abstract Intent registerReceiver(BroadcastReceiver r, IntentFilter f, int flags);
- public abstract void unregisterReceiver(BroadcastReceiver r); public abstract int checkSelfPermission(String p); public void startActivity(Intent i){} }
+ public abstract void unregisterReceiver(BroadcastReceiver r); public abstract int checkSelfPermission(String p); public void startActivity(Intent i){} public boolean stopService(Intent i){return true;} }

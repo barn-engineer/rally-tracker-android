@@ -9,6 +9,8 @@ each version did, newest first.
 Four Android apps from one Gradle project, for rally cars (the owner, Mike, runs a Nissan Micra K11 on UK road and
 gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 
+All need Android 11 or newer (`minSdk 30`, the owner's decision, 30 Dec 2026).
+
 | App (module) | On | Does |
 |---|---|---|
 | RallyDash Controller (`controller`) | a phone hidden on the cage | the ECU (Speeduino, OBD-II or CAN bus), GPS, motion sensors, logging, AWS IoT tracking, S3 log upload; serves the pages the other devices show |
@@ -58,7 +60,7 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.23.0 it ran **871 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.25.0 it ran **872 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. The owner's PC has no Linux in WSL (25 Dec 2026): the tests
@@ -91,10 +93,11 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - 2.18.0 uploading recordings: reading the Wi-Fi's name with the screen off and after a restart, a recording cut off by
   a real power cut, and a real upload to S3;
 - 2.20.0 the stage log and the `mounted` column on a real drive, and how many motion readings a second the phone gives;
-- 2.21.0 the batteries shown on the dashboard and trip meter, from real tablets and a real camera phone;
+- 2.21.0 a real camera phone's battery on the dashboard and trip meter (the tablets' and controller's work: owner, 30 Dec 2026);
 - 2.22.0 the controller's new screen: switching tracking off and on, and what it says as the phone loses signal or GPS;
 - 2.23.0 the CAN bus link: no real adapter or ECU has been tried (the owner has none); and the "are you sure?" boxes on the
-  controller's own pages (`MainActivity` had no `WebChromeClient`, so Android never showed them and answered no).
+  controller's own pages (`MainActivity` had no `WebChromeClient`, so Android never showed them and answered no);
+- 2.25.0 the controller's Shut down button, and the notification's Stop: that each closes the app, clears the notification and starts cleanly again.
 
 ## CAN bus (2.23.0)
 

@@ -10,10 +10,10 @@ android {
 
     defaultConfig {
         applicationId 'uk.co.rallytracker.dash.camera'
-        minSdk 26              // Android 8.0
+        minSdk 30              // Android 11
         targetSdk 35
-        versionCode 73
-        versionName '2.24.0'
+        versionCode 74
+        versionName '2.25.0'
     }
 
     buildTypes {

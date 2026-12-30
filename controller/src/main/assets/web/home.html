@@ -224,6 +224,17 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
     <p class="muted" id="key"></p>
   </details>
 
+  <!-- 2.25.0: last, away from everything else. Only in the app itself: a browser can't start it again -->
+  <section id="off" hidden>
+    <div class="row"><button id="offGo">Shut down RallyDash</button></div>
+    <div class="card hot" id="offSure" hidden>
+      <h2>Shut down RallyDash?</h2>
+      <p>The dashboard, trip meter, logging and tracking all stop. The log so far is saved.</p>
+      <p>To start again, open <b>RallyDash Controller</b> on this phone.</p>
+      <div class="row"><button class="primary" id="offYes">Yes, shut down</button><button id="offNo">Keep running</button></div>
+    </div>
+  </section>
+
 </main>
 <script src="/qrcode.js"></script>
 <script>
@@ -472,6 +483,16 @@ $('endrun').onclick = async ev => {
   await post('/api/end_run');
   b.dataset.sure = ''; b.textContent = 'Run ended';
   setTimeout(() => { b.textContent = 'End the run'; }, 4000);
+};
+
+// ---- 2.25.0: shutting the app down
+$('off').hidden = !(window.RallyDashController && window.RallyDashController.shutdown);
+const offAsk = on => { $('offSure').hidden = !on; $('offGo').hidden = on; };
+$('offGo').onclick = () => { offAsk(true); $('offSure').scrollIntoView({ block: 'nearest' }); };
+$('offNo').onclick = () => offAsk(false);
+$('offYes').onclick = () => {
+  $('offYes').disabled = $('offNo').disabled = true; $('offYes').textContent = 'Shutting down\u2026';
+  window.RallyDashController.shutdown();
 };
 load();
 </script>

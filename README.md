@@ -40,7 +40,7 @@ GPS comes from the tablet's own receiver, or from an external one (USB or Blueto
 more fixes a second. Either way the trip meter gets the receiver's Doppler speed, plus the height above sea
 level, the satellite count and the HDOP.
 
-Android 8.0 or newer.
+Android 11 or newer.
 
 ## Build the APK (Windows 11, VS Code)
 
@@ -385,7 +385,7 @@ The engine simulator alone: set the connection to *Simulator*. The made-up engin
 ## In the car
 
 - The app keeps running with the screen off or another app in front. A notification shows the engine, GPS and AWS state and the trip meter's address.
-  Its **Stop** button ends it.
+  Its **Stop** button ends it, as does **Shut down RallyDash** at the bottom of the controller's own screen.
 - **The navigator's phone:** join the car's Wi-Fi and open `http://<tablet address>:8090`.
   The address is on the dashboard's Wi-Fi light and in the notification.
   Give the tablet a fixed address (DHCP reservation) in the router so it never changes. Then add the page to the phone's home screen.

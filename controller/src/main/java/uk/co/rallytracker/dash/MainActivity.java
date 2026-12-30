@@ -47,10 +47,18 @@ public class MainActivity extends Activity {
     private static final String HOME = "http://127.0.0.1:8080/home";
     private WebView web;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /** The screen that's open, if any (main thread only). */
+    private static MainActivity open;
+
+    /** 2.25.0: closes the screen when RallyDash is stopped: left open, it could only say it had lost touch. */
+    static void close() {
+        if (open != null) open.finishAndRemoveTask();
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        open = this;
         codeFrom(getIntent());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setBackgroundColor(Color.BLACK);
@@ -221,6 +229,16 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** 2.25.0: the screen's Shut down (it has asked "are you sure?"): as the notification's Stop, and this screen closes too. */
+        @JavascriptInterface
+        public void shutdown() {
+            handler.post(() -> {
+                uk.co.rallytracker.dash.core.Log.i("shut down from the controller's screen");
+                close();             // first: saving the logs can take a few seconds
+                RallyService.stop(MainActivity.this);
+            });
+        }
+
         @JavascriptInterface
         public void install(String app) {
             handler.post(() -> {
@@ -267,6 +285,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (open == this) open = null;
         handler.removeCallbacksAndMessages(null);
         if (web != null) web.destroy();
         super.onDestroy();

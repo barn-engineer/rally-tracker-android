@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.25.0
+
+**A Shut down button on the controller's own screen.**
+
+- **Shut down RallyDash** is at the very bottom of the controller app's screen, away from everything else. It asks "are you
+  sure?" first.
+- It stops the dashboard, trip meter, logging and tracking, saves the log so far, tells RallyDash the app was closed, and
+  closes the app. To start again, open RallyDash Controller on the phone.
+- It's only on the phone itself, not in a browser, as only the phone can start it again.
+- **Fixed: the notification's *Stop* button left the app's screen open**, saying it had lost touch. It now closes it.
+- Shutting down also clears the "Hotspot off" notification, which used to stay behind.
+- **All four apps now need Android 11 or newer** (it was Android 8). On Android 8.1 the controller's pages didn't load at all.
+  A device on an older Android keeps the version it has: this one won't install on it.
+
+To deploy: publish the apps. The website says which Android is needed: RallyDash Cloud 1.48.1.
+
 ## 2.24.0
 
 **Every screen says which version it is.**

@@ -50,6 +50,11 @@ public final class RallyService extends Service {
         else c.startService(i);
     }
 
+    /** Ends everything (onDestroy): the run's logs are saved and RallyDash is told the app was closed. */
+    static void stop(Context c) {
+        c.stopService(new Intent(c, RallyService.class));
+    }
+
     static Engine engine() {
         RallyService s = running;
         return s == null ? null : s.engine;
@@ -262,6 +267,7 @@ public final class RallyService extends Service {
             return START_STICKY;
         }
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            MainActivity.close();
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
@@ -273,6 +279,7 @@ public final class RallyService extends Service {
     public void onDestroy() {
         running = null;
         main.removeCallbacksAndMessages(null);
+        getSystemService(NotificationManager.class).cancel(NOTE_HOTSPOT);      // nothing needs the hotspot now
         try { unregisterReceiver(usbAllowed); } catch (RuntimeException ignored) {}
         if (gps != null) gps.stop();
         if (motionSrc != null) motionSrc.stop();
