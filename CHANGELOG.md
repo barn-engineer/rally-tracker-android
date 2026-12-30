@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.23.1
+
+**The trip meter's Settings show how things are set now.**
+
+- **Units and screen:** *km* and *Miles* are now two buttons side by side, with the one in use lit. *Day* and *Night* are the
+  same. Before, one button switched between them and didn't say which was on.
+- **Done stays in view** at the bottom of Settings, Functions and Remote buttons, so there's no scrolling down to find it.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud.
+
 ## 2.23.0
 
 **CAN bus, as another way to get engine data** (experimental). It's for cars whose ECU sends its readings on a CAN bus, through

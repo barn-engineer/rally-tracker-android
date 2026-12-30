@@ -203,6 +203,14 @@ dialog h2 { margin: 0 0 8px; font-size: 24px; text-transform: uppercase; letter-
 .field input { flex: 1; min-width: 0; font: 600 26px/1 "Barlow Condensed", sans-serif; padding: 8px 10px;
   background: var(--key); color: var(--ink); border: 2px solid var(--key-edge); border-radius: 10px; }
 .field .key { min-height: 52px; padding: 0 16px; }
+/* 2.23.1: a choice of two, side by side: the lit one is how it's set now */
+.pair { display: flex; flex: 1 1 200px; }
+.pair .key { flex: 1; }
+.pair .key:first-child { border-radius: 12px 0 0 12px; }
+.pair .key:last-child { border-radius: 0 12px 12px 0; border-left: 0; }
+/* 2.23.1: Done stays in view at the bottom of a long box, however far down the list is (the box has 14 px of padding) */
+dialog form.stay { position: sticky; bottom: -14px; z-index: 1; margin: 0 -14px -14px; padding: 2px 14px 14px; background: var(--bg);
+  border-top: 2px solid var(--rule); }
 .hold { position: relative; overflow: hidden; }
 .hold i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--hot); opacity: .5; }
 .logl { font-size: 17px; max-height: 30vh; overflow: auto; border-top: 1px solid var(--rule); margin-top: 8px; }
@@ -314,7 +322,7 @@ a { color: inherit; }
   <div class="tsec"><h3>Maximum speed</h3>
     <div class="trow"><span class="tbig" id="maxt">---</span><button class="key" id="maxreset">Reset</button></div>
     <div class="small">Since the intermediate was zeroed (and from Reset).</div></div>
-  <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
+  <form class="stay" method="dialog"><div class="row"><button class="key go">Done</button></div></form>
 </dialog>
 
 <!-- one small dialog for typed numbers and times -->
@@ -386,7 +394,7 @@ a { color: inherit; }
   <div class="rlearn" id="rlearn"></div>
   <table class="rkeys"><thead><tr><th></th><th class="small">Press</th><th class="small">Hold</th><th></th></tr></thead><tbody id="rrows"></tbody></table>
   <div class="row"><button class="key hold" id="rclear"><i></i>Hold to clear all</button></div>
-  <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
+  <form class="stay" method="dialog"><div class="row"><button class="key go">Done</button></div></form>
 </dialog>
 
 <dialog id="settings">
@@ -400,7 +408,8 @@ a { color: inherit; }
     <button class="key" data-ask="set_total">Set to…</button>
     <button class="key hold" id="rtotal"><i></i>Hold to reset</button></div>
   <div class="field"><label>Units and screen</label>
-    <button class="key" id="units">km / miles</button><button class="key" id="theme">Day / night</button></div>
+    <span class="pair" id="units" role="group" aria-label="Units"><button class="key" data-v="km">km</button><button class="key" data-v="miles">Miles</button></span>
+    <span class="pair" id="theme" role="group" aria-label="Screen"><button class="key" data-v="day">Day</button><button class="key" data-v="night">Night</button></span></div>
   <div class="field"><label>Stage timer and time control</label>
     <button class="key" id="openstages">Stages…</button><button class="key" data-cmd="tc_clear">Clear TC</button></div>
   <div class="field" id="pinreset" hidden><label>This tablet</label>
@@ -412,7 +421,7 @@ a { color: inherit; }
     <button class="key hold" id="rlog"><i></i>Hold to clear</button></div>
   <div class="logl" id="logl"></div>
   <div class="small" id="about"></div>
-  <form method="dialog"><div class="row"><button class="key go">Done</button></div></form>
+  <form class="stay" method="dialog"><div class="row"><button class="key go">Done</button></div></form>
 </dialog>
 
 <script src="batteries.js?v=1"></script>
@@ -691,6 +700,11 @@ function renderSettings() {
   const html = rows || '<div class="small">Nothing logged yet: stage times and time controls appear here.</div>';
   if ($('logl').innerHTML !== html) $('logl').innerHTML = html;
   setText($('about'), 'pitrip ' + s.v);
+  for (const k of ['units', 'theme']) for (const b of $(k).children) {
+    const on = b.dataset.v === s[k];
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
 }
 
 /* ---------------------------------------------------------------- remote buttons */
@@ -1026,8 +1040,8 @@ $('tcarr').onclick = () => cmd({ cmd: 'tc_arrive' });
 $('menu').onclick = () => { if (S) renderSettings(); $('settings').showModal(); };
 document.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { $('settings').close(); ask(b.dataset.ask); });
 document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => cmd({ cmd: b.dataset.cmd }));
-$('units').onclick = () => cmd({ cmd: 'units', units: S && S.units === 'km' ? 'miles' : 'km' });
-$('theme').onclick = () => cmd({ cmd: 'theme', theme: S && S.theme === 'night' ? 'day' : 'night' });
+for (const b of $('units').children) b.onclick = () => cmd({ cmd: 'units', units: b.dataset.v });
+for (const b of $('theme').children) b.onclick = () => cmd({ cmd: 'theme', theme: b.dataset.v });
 
 // the things that cannot be undone need a 1.5 s hold
 function hold(btn, action) {
