@@ -156,7 +156,7 @@ public final class EcuLink extends Thread implements EngineLink {
             st.counts = Json.obj("frames", framer.frames, "rejected", framer.rejected, "junk_bytes", framer.junk,
                     "length", framer.lastLength < 0 ? null : framer.lastLength);
             for (byte[] f : frames) {
-                st.ecu = Speeduino.decode(f, c.squirts, c.launchByte);
+                st.ecu = st.withGear(Speeduino.decode(f, c.squirts, c.launchByte), now);
                 st.raw = f;
                 st.ecuT = now;
                 if (lastFrameT >= 0) {

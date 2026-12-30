@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.25.0";
+    public static final String VERSION = "2.26.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -37,6 +37,8 @@ public final class Engine {
     /** Pacenotes from the recce (2.14.0, the Pacenotes service). */
     private final Recce recce;
     private final Motion motion;
+    /** The gear, worked out from rpm and speed (2.26.0). */
+    final Gears gears;
     private final Uploader uploader;
     private EngineLink link;
     private NmeaGps extGps;
@@ -95,6 +97,18 @@ public final class Engine {
             }, "motion-save");
             t.start();
         });
+        this.gears = new Gears(cfg, () -> lastFix, change -> {
+            // not on the engine link's thread: it holds the gears' lock, and a settings change takes the engine's
+            Thread t = new Thread(() -> {
+                try {
+                    changeSettings(change);
+                } catch (Exception e) {
+                    Log.w("gears: cannot save the calibration: " + e.getMessage());
+                }
+            }, "gears-save");
+            t.start();
+        });
+        st.gears = gears;
         tracker.setPeaks(motion::takePeaks);
         tracker.setEvents(() -> {
             // motion events and the trip meter's stage start and finish, in one evt list
@@ -1438,7 +1452,7 @@ public final class Engine {
         Map<String, Object> tr = trip.snapshot();
         return Json.obj("version", VERSION, "run_id", runId, "link", d.get("link"), "fresh", d.get("fresh"),
                 "rate_hz", d.get("rate_hz"), "counts", d.get("counts"), "age_s", d.get("age_s"), "ecu", d.get("ecu"),
-                "alarms", d.get("alarms"), "obd", link instanceof ObdLink ? ((ObdLink) link).info() : null, "can", link instanceof CanLink ? ((CanLink) link).info() : null, "gps", g, "motion", motion.status(), "upload", uploader.status(), "aws", tracker.status(), "log", logger.status(),
+                "alarms", d.get("alarms"), "obd", link instanceof ObdLink ? ((ObdLink) link).info() : null, "can", link instanceof CanLink ? ((CanLink) link).info() : null, "gps", g, "motion", motion.status(), "gears", gears.status(), "upload", uploader.status(), "aws", tracker.status(), "log", logger.status(),
                 "log_dir", logger.dir().getAbsolutePath(), "trip", Json.obj("total_m", tr.get("total_m"),
                         "inter", tr.get("inter"), "stage", tr.get("stage"), "units", tr.get("units")),
                 "network", Json.obj("up", pf.networkUp(), "ip", pf.localIp(), "dash_port", dashPort(), "trip_port", tripPort()),
@@ -1529,6 +1543,7 @@ public final class Engine {
         startExtGps(c);
         logger.reconfigure(c);
         motion.reconfigure(c);
+        gears.reconfigure(c);
         uploader.reconfigure(c);
         if (carName != null) carName.reconfigure(c);
         if (apps != null) apps.reconfigure(c);
@@ -1756,6 +1771,15 @@ public final class Engine {
             if (!allowed(req, body, res)) return;
             try {
                 res.json(200, Json.obj("ok", true, "message", motion.command(Json.str(body, "cmd", ""))));
+            } catch (IllegalArgumentException e) {
+                res.json(400, Json.obj("ok", false, "message", e.getMessage()));
+            }
+            return;
+        }
+        if (p.equals("/api/gears")) {
+            if (!allowed(req, body, res)) return;
+            try {
+                res.json(200, Json.obj("ok", true, "message", gears.command(body)));
             } catch (IllegalArgumentException e) {
                 res.json(400, Json.obj("ok", false, "message", e.getMessage()));
             }

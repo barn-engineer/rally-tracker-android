@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.26.0
+
+**The gear on the dashboard, for a car whose ECU doesn't say which gear it's in.**
+
+- RallyDash works the gear out from the engine's rpm and the car's speed. In any one gear, those two always go up and down
+  together, so each gear can be told from the others.
+- **It learns your car's gears once.** In Settings, find **Gears** and press **Calibrate**. Start from a standstill on a clear,
+  flat road, then hold each gear steady for about 3 seconds at 2,500 rpm or more, from 1st up to top. It goes on to the next
+  gear by itself. Have a passenger work the page. *Undo the last gear* takes one back.
+- **It uses the ECU's own speed if there is one, or else the GPS.** You can choose which.
+- **It never guesses.** With the clutch down, in neutral, with the wheels spinning or nearly stopped, it shows a dash. It can't
+  tell neutral from a dipped clutch, so it doesn't show N.
+- The gear also goes in the engine log and on the camera's picture, and the calibration is kept in the car's backup.
+- Until you calibrate, nothing changes: the dashboard shows the ECU's own gear, if it sends one. **Forget** goes back to that.
+- For Claude Code: the tests now run in Ubuntu on WSL 1, not Docker (`CLAUDE.md`).
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. **Not yet tried in a real car**: after calibrating, check
+the gear shown against the one you're in, above all just after a gear change and under hard acceleration.
+
 ## 2.25.0
 
 **A Shut down button on the controller's own screen.**

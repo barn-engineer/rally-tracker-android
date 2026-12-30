@@ -74,6 +74,8 @@ public final class Tests {
         motion();
         simDrive();
         obd();
+        gears();
+        gearsEndToEnd();
         runLogs();
         batching();
         events();
@@ -1686,6 +1688,122 @@ public final class Tests {
         check(!Engine.goodFix(c, p, new Fix(1797400001000L, 52.3423, 1.6742, 30, null, null, 4, 10.7)), "HDOP 10.7 rejected");
         check(!Engine.goodFix(c, p, new Fix(1797400001000L, 52.3423, 1.6742, 0, null, null, 3, 1.7)), "3 satellites rejected");
         check(!Engine.goodFix(c, p, new Fix(1797400001000L, 52.3523, 1.6742, 30, null, null, 9, 0.9)), "a 1.1 km jump in 1 s rejected");
+    }
+
+    /** Drives a made-up car: from a to b km/h over s seconds in a gear (0: clutch down, idling), readings at 10 Hz, fixes at hz. */
+    static final double[] BOX = {130, 74, 50, 37, 30};         // rpm per km/h, 1st to 5th
+    static double gT;
+    static Fix gFix;
+    static Map<String, Object> drive(Gears g, int gear, double a, double b, double s, boolean vss, double hz) {
+        Map<String, Object> e = null;
+        int n = (int) Math.round(s * 10);
+        for (int i = 0; i < n; i++) {
+            gT += 0.1;
+            double kmh = a + (b - a) * i / n;
+            // a fix now and then, of the speed 0.3 s ago, as a phone's are
+            double was = Math.max(Math.min(a, b), Math.min(Math.max(a, b), a + (b - a) * (i - 3) / n));
+            if (hz > 0 && (gFix == null || gT - gFix.mono >= 1 / hz - 0.01)) gFix = new Fix(0, 52, 1, was / 3.6, null, null, 10, 1.0, gT);
+            e = new LinkedHashMap<>(Json.obj("rpm", (int) (gear == 0 ? 900 : kmh * BOX[gear - 1]), "gear", 0, "vss", vss ? (int) (kmh / 1.609344) : 0));
+            g.add(e, gT);
+        }
+        return e;
+    }
+
+    /** 2.26.0: the gear, from rpm and speed: learning each gear, then telling which it is. */
+    static void gears() {
+        for (boolean vss : new boolean[]{false, true}) {
+            String w = "gears (" + (vss ? "ECU speed" : "GPS at 1 Hz") + "): ";
+            Config[] c = {new Config()};
+            Gears[] g = new Gears[1];
+            g[0] = new Gears(c[0], () -> gFix, m -> { Config n = c[0].copy(); n.apply(m, true); c[0] = n; g[0].reconfigure(n); });
+            gT = Mono.now();
+            gFix = null;
+            check(Integer.valueOf(0).equals(drive(g[0], 2, 40, 40, 2, vss, 1).get("gear")), w + "not calibrated: the ECU's own is left alone");
+            g[0].command(Json.obj("cmd", "start", "gears", 5));
+            drive(g[0], 3, 60, 60, 5, vss, 1);
+            check("stop".equals(g[0].status().get("step")), w + "waits for the car to stop, so 1st is 1st");
+            drive(g[0], 0, 0, 0, 3, vss, 1);
+            check("learn".equals(g[0].status().get("step")), w + "stopped: ready for 1st");
+            double[] at = {25, 40, 55, 75, 95};
+            double v = 0;
+            for (int i = 0; i < 5; i++) {
+                drive(g[0], i + 1, v, at[i], 3, vss, 1);
+                drive(g[0], i + 1, at[i], at[i], 5, vss, 1);
+                if (i == 1) {
+                    check(((List<?>) g[0].status().get("got")).size() == 2, w + "held on in 2nd: learnt once only " + g[0].status());
+                    g[0].command(Json.obj("cmd", "undo"));
+                    check(((List<?>) g[0].status().get("got")).size() == 1, w + "undo");
+                    drive(g[0], 2, at[i], at[i], 5, vss, 1);
+                    drive(g[0], 0, at[i], at[i] - 2, 3, vss, 1);           // clutch down, idling: not a gear
+                    check(((List<?>) g[0].status().get("got")).size() == 2, w + "coasting isn't learnt");
+                }
+                v = at[i];
+            }
+            check("done".equals(g[0].status().get("step")) && c[0].gearRatios.size() == 5 && c[0].showGear && c[0].gearSpeed.equals(vss ? "ecu" : "gps"),
+                    w + "done and saved: " + g[0].status() + " " + c[0].gearSpeed);
+            for (int i = 0; i < c[0].gearRatios.size(); i++)
+                check(Math.abs(c[0].gearRatios.get(i) / BOX[i] - 1) < 0.05, w + "gear " + (i + 1) + ": " + c[0].gearRatios.get(i));
+            // a hard run up the box, then down, with a dip of the clutch at each change
+            double[][] run = {{1, 10, 50}, {2, 50, 85}, {3, 85, 115}, {4, 115, 140}, {5, 140, 150}, {4, 130, 110}, {3, 100, 80}, {2, 70, 45}};
+            for (double[] r : run) {
+                double was = gFix.speedMs * 3.6;
+                drive(g[0], 0, was, r[1], 0.4, vss, 1);
+                Map<String, Object> e = drive(g[0], (int) r[0], r[1], r[2], Math.abs(r[2] - r[1]) / 9, vss, 1);
+                check(Integer.valueOf((int) r[0]).equals(e.get("gear")), w + "in gear " + (int) r[0] + " from " + r[1] + " to " + r[2] + ": " + e);
+            }
+            check(!drive(g[0], 0, 45, 40, 2, vss, 1).containsKey("gear"), w + "clutch down: no gear, not a guess");
+            check(!drive(g[0], 0, 0, 0, 2, vss, 1).containsKey("gear"), w + "stopped: no gear");
+            g[0].command(Json.obj("cmd", "start", "gears", 5));
+            g[0].command(Json.obj("cmd", "cancel"));
+            check(c[0].gearRatios.size() == 5, w + "cancelled: the old calibration stays");
+            check(Backup.snapshot(c[0], new Layouts(null), "t").toString().contains("gear_ratios"), w + "in the car's backup");
+            g[0].command(Json.obj("cmd", "clear"));
+            check(c[0].gearRatios.isEmpty() && Integer.valueOf(0).equals(drive(g[0], 2, 40, 40, 1, vss, 1).get("gear")), w + "forgotten: the ECU's own again");
+        }
+        // no speed sensor (the ECU always says 0) and no GPS fix yet: that isn't a stopped car
+        Gears w = new Gears(new Config(), () -> gFix, m -> { });
+        gT = Mono.now();
+        gFix = null;
+        w.command(Json.obj("cmd", "start", "gears", 5));
+        drive(w, 3, 60, 60, 3, false, 0);
+        check("stop".equals(w.status().get("step")) && w.status().get("message").toString().contains("no fix"), "gears: no sensor and no fix: waits " + w.status());
+        drive(w, 3, 60, 60, 5, false, 1);
+        check("stop".equals(w.status().get("step")), "gears: the fix comes while moving: still waits for a stop");
+        drive(w, 0, 0, 0, 3, false, 1);
+        check("learn".equals(w.status().get("step")), "gears: then stopped: ready for 1st");
+        check(Gears.match(Arrays.asList(130.0, 74.0, 50.0), 61) == null, "gears: half way between two is neither");
+        for (Object bad : new Object[]{Arrays.asList(50, 74), Arrays.asList(50), Arrays.asList(130, 5), Arrays.asList(130, "x"), "x"}) {
+            boolean no = false;
+            try { new Config().apply(Json.obj("gear_ratios", bad), true); } catch (IllegalArgumentException e) { no = true; }
+            check(no, "gears: refused " + bad);
+        }
+    }
+
+    /** The gear on the dashboard and in the camera's data, through the real engine with the made-up Speeduino. */
+    @SuppressWarnings("unchecked")
+    static void gearsEndToEnd() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("gears").toFile();
+        // the simulator's 1st to 5th: 5.6 to 16.4 mph per 1,000 rpm
+        java.nio.file.Files.write(new File(dir, "settings.json").toPath(), ("{\"dash_port\": 48084, \"trip_port\": 48094, \"link\": \"sim\", \"show_gear\": true,"
+                + " \"gear_speed\": \"ecu\", \"gear_ratios\": [111, 74, 56, 44.7, 37.9]}").getBytes(StandardCharsets.UTF_8));
+        Engine e = controller(dir);
+        try {
+            Set<Object> seen = new HashSet<>();
+            boolean idle = false;
+            long end = System.currentTimeMillis() + 16000;
+            while (System.currentTimeMillis() < end && seen.size() < 2) {
+                Map<String, Object> ecu = (Map<String, Object>) e.dashSnapshot().get("ecu");
+                if (ecu != null && ((Number) ecu.get("rpm")).intValue() < 1200) idle |= !ecu.containsKey("gear");
+                Object cam = e.cameraFeed(null, null).get("gear");
+                if (ecu != null && ecu.get("gear") != null && cam != null) seen.add(cam);
+                Thread.sleep(50);
+            }
+            check(idle, "gears: idling, the simulator's own 0 isn't shown once calibrated");
+            check(seen.size() >= 2, "gears: on the dashboard and camera as it changes up: " + seen);
+            check(((Map<String, Object>) e.status().get("gears")).get("from").equals("ecu"), "gears: in the status");
+        } finally {
+            e.stop();
+        }
     }
 
     /** OBD-II: reply parsing, decoding, and the link against the simulated ELM327 car. */

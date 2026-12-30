@@ -214,6 +214,7 @@ public final class ObdLink extends Thread implements EngineLink {
             }
             Map<String, Object> e;
             synchronized (values) { e = Obd.asEcu(values); }
+            st.withGear(e, now);
             synchronized (st) {
                 st.ecu = e;
                 st.raw = null;

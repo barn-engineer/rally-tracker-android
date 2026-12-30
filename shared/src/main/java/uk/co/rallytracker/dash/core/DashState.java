@@ -13,6 +13,15 @@ public final class DashState {
     public Map<String, Object> link = Json.obj("state", "starting", "message", "Starting", "port", null);
     public String theme = "night";             // the screens' day/night, kept in settings
 
+    /** 2.26.0: works out the gear. The links put each reading through it before anyone sees the reading. */
+    public volatile Gears gears;
+
+    public Map<String, Object> withGear(Map<String, Object> e, double now) {
+        Gears g = gears;
+        if (g != null) g.add(e, now);
+        return e;
+    }
+
     public void setLink(String state, String message, String port) {
         synchronized (this) {
             if (!state.equals(link.get("state")) || !message.equals(link.get("message"))) {

@@ -65,6 +65,12 @@ public final class Config {
     public String speedSource = "gps";       // none, vss, gps
     public String speedUnit = "mph";
     public boolean showGear = false;
+    /**
+     * 2.26.0: each gear's rpm per km/h, 1st first (empty: not calibrated, the ECU's own gear is used), and the speed they
+     * were learnt with, gps or ecu (Gears).
+     */
+    public List<Double> gearRatios = new ArrayList<>();
+    public String gearSpeed = "gps";
     public String theme = "night";
     public double uiHz = 15;
     public double coolantWarn = 98, coolantAlarm = 105, iatWarn = 60, batteryLow = 12.0;
@@ -188,6 +194,7 @@ public final class Config {
         m.put("s3_endpoint", s3Endpoint);
         m.put("motion", motion); m.put("motion_hz", motionHz); m.put("motion_cal", new ArrayList<Object>(motionCal));
         m.put("speed_source", speedSource); m.put("speed_unit", speedUnit); m.put("show_gear", showGear);
+        m.put("gear_ratios", new ArrayList<Object>(gearRatios)); m.put("gear_speed", gearSpeed);
         m.put("theme", theme); m.put("ui_hz", uiHz);
         m.put("coolant_warn", coolantWarn); m.put("coolant_alarm", coolantAlarm); m.put("iat_warn", iatWarn);
         m.put("battery_low", batteryLow); m.put("afr_lean", afrLean); m.put("afr_lean_tps", afrLeanTps);
@@ -429,6 +436,23 @@ public final class Config {
             case "speed_source": speedSource = oneOf(v, "none", "vss", "gps"); break;
             case "speed_unit": speedUnit = text(v, 8); break;
             case "show_gear": showGear = bool(v); break;
+            case "gear_speed": gearSpeed = oneOf(v, "gps", "ecu"); break;
+            case "gear_ratios": {
+                List<Double> out = new ArrayList<>();
+                if (v instanceof List) {
+                    for (Object o : (List<Object>) v) {
+                        if (!(o instanceof Number)) throw new IllegalArgumentException("not a number");
+                        double r = numIn(o, Gears.LOW_RATIO, Gears.HIGH_RATIO);
+                        if (!out.isEmpty() && r >= out.get(out.size() - 1)) throw new IllegalArgumentException("each gear must be lower than the one before");
+                        out.add(r);
+                    }
+                } else if (v != null && !v.toString().trim().isEmpty()) {
+                    throw new IllegalArgumentException("must be a list");
+                }
+                if (out.size() == 1 || out.size() > Gears.MOST) throw new IllegalArgumentException("needs 2 to " + Gears.MOST + " gears");
+                gearRatios = out;
+                break;
+            }
             case "theme": theme = oneOf(v, "day", "night"); break;
             case "ui_hz": uiHz = numIn(v, 1, 30); break;
             case "coolant_warn": coolantWarn = numIn(v, 0, 200); break;

@@ -285,6 +285,7 @@ public final class CanLink extends Thread implements EngineLink {
         for (Map.Entry<String, Object> v : now.entrySet()) if (v.getValue() != null) e.put(v.getKey(), v.getValue());
         e = Obd.asEcu(e);              // the same shape as an OBD-II car's
         e.put("source", "can");
+        st.withGear(e, t1);
         synchronized (st) {
             st.ecu = e;
             st.raw = null;

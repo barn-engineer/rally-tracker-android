@@ -60,11 +60,14 @@ All need Android 11 or newer (`minSdk 30`, the owner's decision, 30 Dec 2026).
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.25.0 it ran **872 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.26.0 it ran **934 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
-  pidash, pitrack and pitrip folders next to this one. The owner's PC has no Linux in WSL (25 Dec 2026): the tests
-  ran in Docker, in an Ubuntu container with those four packages. It also compiles the Android code against stand-ins
+  pidash, pitrack and pitrip folders next to this one. On the owner's PC they run in
+  `rallydash-test`, an Ubuntu 22.04 on **WSL 1** with those four packages (`wsl -d rallydash-test -u root`), and take
+  about 80 seconds. Not in Docker: the PC blue-screened during or just after a Docker test run (30 Dec 2026; the cause isn't
+  proven). Run them on a copy inside Linux, with the `devtest/*.sh` files' Windows line endings taken out (`sed -i 's/\r$//'`),
+  and one run at a time, as WSL 1 shares its network ports. It also compiles the Android code against stand-ins
   in `devtest/stubs/android/...`: when you use an Android API the stubs don't have, add it there (the smallest
   signature that compiles), or the test run fails.
 - What only a real device can check: Bluetooth/USB links, GPS, motion sensors, the camera, kiosk mode, Wi-Fi and
@@ -97,7 +100,9 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - 2.22.0 the controller's new screen: switching tracking off and on, and what it says as the phone loses signal or GPS;
 - 2.23.0 the CAN bus link: no real adapter or ECU has been tried (the owner has none); and the "are you sure?" boxes on the
   controller's own pages (`MainActivity` had no `WebChromeClient`, so Android never showed them and answered no);
-- 2.25.0 the controller's Shut down button, and the notification's Stop: that each closes the app, clears the notification and starts cleanly again.
+- 2.25.0 the controller's Shut down button, and the notification's Stop: that each closes the app, clears the notification and starts cleanly again;
+- 2.26.0 the gear worked out from rpm and speed (`Gears`): calibrating on a real road, and how quickly and surely it follows
+  gear changes, above all with the GPS's speed.
 
 ## CAN bus (2.23.0)
 

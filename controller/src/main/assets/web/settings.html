@@ -50,6 +50,9 @@ html:not(.diag) .diag { display: none !important; }
 .plist li button { margin-left: auto; }
 .preq { background: var(--panel); border: 2px solid var(--ink); padding: 10px 12px; margin-top: 8px; }
 .preq .code { font-size: 40px; font-weight: 600; letter-spacing: .06em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+/* 2.26.0: how much of the 3 seconds a gear has been held for */
+#g-held { height: 14px; border: 2px solid var(--rule); margin: 0 0 8px; } #g-held i { display: block; height: 100%; width: 0; background: var(--ok); }
+#c-gear.busy .note { font-size: 24px; font-weight: 600; }
 /* a card's settings */
 .panel { margin-top: 12px; padding: 12px; background: var(--panel); border: 2px solid var(--rule); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 10px 18px; }
@@ -339,6 +342,26 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
         <label>Upload every (s) <input data-key="upload_every_s" type="number"></label>
       </div></details>
     </form>
+  </article>
+
+  <article class="card" id="c-gear">
+    <div class="head"><h2>Gears <span class="pill" id="p-gear">-</span></h2></div>
+    <p class="note" id="n-gear" role="status"></p>
+    <div id="g-held" hidden><i></i></div>
+    <dl id="d-gear"></dl>
+    <div class="actions"><button type="button" id="gearbtn">Calibrate</button>
+      <button type="button" id="gearundo" hidden>Undo the last gear</button><button type="button" id="gearfin" hidden>That was top gear</button>
+      <button type="button" id="gearcancel" hidden>Cancel</button><button type="button" id="gearclear" hidden>Forget</button></div>
+    <div class="panel" id="gearask" hidden>
+      <p style="margin:0 0 10px">On a clear, flat road, with a passenger working this page. Start from a standstill, then hold each gear
+        steady for about 3 seconds at 2,500 rpm or more, from 1st up to top. It moves on to the next gear by itself. Don't miss one out.</p>
+      <div class="grid">
+        <label>Forward gears <select id="gearn"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>7</option><option>8</option></select></label>
+        <label>Speed from <select id="gearsp"><option value="auto">Automatic</option><option value="ecu">The ECU's speed sensor</option><option value="gps">GPS</option></select>
+          <small>Automatic uses the ECU's speed if it has one, or else the GPS</small></label>
+      </div>
+      <div class="saverow"><button type="button" class="primary" id="gearstart">Start</button><button type="button" id="gearno">Not now</button></div>
+    </div>
   </article>
 
   <article class="card" id="c-dash">
@@ -777,6 +800,25 @@ async function refresh() {
       : s.backup.state === 'error' ? 'failed: ' + s.backup.message : s.backup.message || s.backup.state]]);
   $('upnow').hidden = !c.upload;
 
+  // 2.26.0: the gears, worked out from rpm and speed
+  const ge = s.gears, cal2 = ge.running, have = ge.ratios.length > 0, kmhUnit = /^km/.test(c.speed_unit);
+  const nth = n => n + (['', 'st', 'nd', 'rd'][n] || 'th');
+  const inUnit = k => Math.round(kmhUnit ? k : k / 1.609344) + (kmhUnit ? ' km/h' : ' mph');
+  $('c-gear').hidden = c.link === 'off';
+  $('c-gear').classList.toggle('busy', cal2);
+  card('gear', cal2 || !have ? 'warn' : 'ok', cal2 ? 'Calibrating' : have ? 'Calibrated' : 'Not calibrated',
+    cal2 || ge.step === 'failed' || (ge.step === 'done' && have) ? ge.message : have ? ''
+    : 'Shows the ECU\u2019s own gear, if it sends one. Calibrate to work the gear out from the rpm and speed instead.');
+  dl('d-gear', [['Gear now', have && !cal2 ? ge.gear || '-' : null], ['Engine', ge.rpm !== null ? ge.rpm + ' rpm' : null], ['Speed', ge.kmh !== null ? inUnit(ge.kmh) : null],
+    ['Speed from', ge.from ? (ge.from === 'ecu' ? 'the ECU' : 'GPS') : null]]
+    .concat((cal2 ? ge.got : ge.ratios).map((r, i) => [nth(i + 1), inUnit(3000 / r) + ' at 3,000 rpm'])));
+  $('g-held').hidden = !cal2; $('g-held').firstElementChild.style.width = Math.round(ge.held * 100) + '%';
+  if (cal2) $('gearask').hidden = true;
+  $('gearbtn').hidden = cal2 || !$('gearask').hidden;
+  $('gearbtn').textContent = have ? 'Calibrate again' : 'Calibrate';
+  $('gearclear').hidden = cal2 || !have; $('gearcancel').hidden = !cal2;
+  $('gearundo').hidden = !cal2 || !ge.got.length; $('gearfin').hidden = !cal2 || ge.got.length < 2;
+
   dl('d-dash', [['Theme', c.theme], ['Gauges', c.dash_tiles && c.dash_tiles.length ? c.dash_tiles.length + ', custom' : 'stock'],
     ['Speed', c.speed_source === 'none' ? 'not shown' : c.speed_source.toUpperCase() + ', ' + c.speed_unit],
     ['Shift lights', c.shift_start + '–' + c.shift_rpm + ' rpm']]);
@@ -797,6 +839,18 @@ async function motionCmd(cmd) {
 $('calbtn').onclick = () => motionCmd('calibrate');
 $('calcancel').onclick = () => motionCmd('cancel');
 $('calclear').onclick = ev => { ev.preventDefault(); if (confirm('Forget the calibration? Only raw readings are logged until it is calibrated again.')) motionCmd('clear'); };
+async function gearCmd(b, el) {
+  const j = await post('api/gears', b);
+  if (j.ok) await refresh(); else alertIn(el, j.message);
+  return j.ok;
+}
+$('gearbtn').onclick = () => { $('gearask').hidden = false; $('gearbtn').hidden = true; if (S && S.gears.ratios.length) $('gearn').value = String(Math.max(3, S.gears.ratios.length)); };
+$('gearno').onclick = () => { $('gearask').hidden = true; $('gearbtn').hidden = false; };
+$('gearstart').onclick = async () => { if (await gearCmd({ cmd: 'start', gears: +$('gearn').value, speed: $('gearsp').value }, $('gearstart'))) $('gearask').hidden = true; };
+$('gearundo').onclick = () => gearCmd({ cmd: 'undo' }, $('gearundo'));
+$('gearfin').onclick = () => gearCmd({ cmd: 'finish' }, $('gearfin'));
+$('gearcancel').onclick = () => gearCmd({ cmd: 'cancel' }, $('gearcancel'));
+$('gearclear').onclick = () => { if (confirm('Forget the gears? The dashboard goes back to the ECU\u2019s own gear, if it sends one.')) gearCmd({ cmd: 'clear' }, $('gearclear')); };
 $('upnow').onclick = async () => { const j = await post('api/upload', {}); if (!j.ok) alertIn($('upnow'), j.message); refresh(); };
 
 function showChecks(j) {

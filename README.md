@@ -380,6 +380,11 @@ To try everything at home without the car, set the Engine link to *Simulator* an
 a pretend car laps a 3.4 km loop, so the dashboard, trip meter, logs, AWS tracker and log upload all get data
 indoors.
 
+**The gear.** If the ECU doesn't send the gear, RallyDash can work it out from the rpm and speed. It has to learn the car's
+gears once: Settings › **Gears** › **Calibrate**, on a clear, flat road with a passenger working the page. Start from a
+standstill and hold each gear steady for about 3 seconds at 2,500 rpm or more, from 1st up to top. Do it again after changing
+the gearbox, the final drive or the tyre size.
+
 The engine simulator alone: set the connection to *Simulator*. The made-up engine goes through the gears every 36 seconds.
 
 ## In the car
