@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.24.0
+
+**Every screen says which version it is.**
+
+- **Trip meter:** press *Set*. The top line gives this tablet's app and the controller, for example
+  *This tablet 2.24.0 · Controller 2.24.0*. It said "pitrip android" before, at the very bottom.
+- **Dashboard:** the bottom line gives the same for the first 10 seconds after it opens, then goes back to the lights and
+  buttons.
+- In a web browser only the controller's version is shown, as there's no app. The controller's own screen and the camera's
+  already gave theirs.
+- **Fixed: an open trip meter kept its old screen after the controller was updated**, until it was closed and opened again. It
+  now loads the new one by itself, as the dashboard does. This starts with the update after this one: for this one, close
+  the trip meter and open it again.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud.
+
 ## 2.23.1
 
 **The trip meter's Settings show how things are set now.**

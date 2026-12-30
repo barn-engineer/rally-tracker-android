@@ -158,6 +158,10 @@ body.nolamps .dash { grid-template-rows: calc(var(--u) * 5) minmax(0, 1fr) auto 
 #ip:empty { display: none; }
 .status #hot { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .status .grow { flex: 1; }
+/* 2.24.0: the versions, over the whole line for a few seconds (there is no room beside the lights and buttons) */
+.status { position: relative; }
+#vers { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); pointer-events: none; }
+#vers[hidden] { display: none; }
 .status button { font: inherit; font-weight: 500; color: var(--ink); background: none; border: 2px solid var(--rule);
   padding: 0 calc(var(--u) * 1.4); height: calc(var(--u) * 4); cursor: pointer; }
 .status button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
@@ -227,6 +231,7 @@ body.preview .tile.picked { outline: 3px solid var(--ink); outline-offset: -3px;
     <span class="ind" id="i-aws" hidden><i></i>Online</span>
     <span class="ind" id="i-cam" hidden><i></i>CAM</span>
     <span id="hot" hidden></span>
+    <span id="vers" hidden></span>
     <span class="grow"></span>
     <button id="cambtn" type="button" hidden>Cam</button>
     <button id="recbtn" type="button" hidden>Rec</button>
@@ -499,10 +504,19 @@ if (PREVIEW) {
 }
 const start = () => {
   build();
+  showVersions();
   if (PREVIEW) { rebuild(); parent.postMessage({ rallydash: 'ready' }, location.origin); }
   applyTheme(forcedTheme || CFG.theme || 'night');
   if (params.has('demo')) { CFG.show_gear = true; CFG.speed_source = 'esp32'; build2(); demo(); } else connect();
 };
+/* 2.24.0: the versions, for the first 10 seconds: the app on this tablet (none in a web browser) and the controller */
+function showVersions() {
+  if (PREVIEW || !CFG.version) return;
+  const mine = window.RallyDashApp && RallyDashApp.version ? String(RallyDashApp.version()) : null;
+  setText($('vers'), mine ? 'Tablet ' + mine + ' · Controller ' + CFG.version : 'Controller ' + CFG.version);
+  $('vers').hidden = false;
+  setTimeout(() => { $('vers').hidden = true; }, 10000);
+}
 function build2() { document.body.classList.remove('no-gear', 'no-speed'); }
 if (params.has('demo')) start();
 else fetch('api/config').then(r => r.json()).then(c => {

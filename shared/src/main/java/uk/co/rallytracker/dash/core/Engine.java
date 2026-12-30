@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.23.1";
+    public static final String VERSION = "2.24.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -1333,6 +1333,7 @@ public final class Engine {
     // ------------------------------------------------------------------ the dashboard's data (as pidash's snapshot)
     Map<String, Object> tripSnapshot() {
         Map<String, Object> m = new java.util.LinkedHashMap<>(trip.snapshot());
+        m.put("version", VERSION);       // 2.24.0: shown in the trip meter's Settings; the page loads again when it changes
         m.put("alert", alert());
         m.put("crew", crewStatus());
         m.put("remote", remote.brief());
@@ -1635,6 +1636,7 @@ public final class Engine {
                 case "/api/config": {
                     // the controller's own screen goes to /setup until this phone is set up (displays never do)
                     Map<String, Object> m = new java.util.LinkedHashMap<>(cfg.dashPublic(runId));
+                    m.put("version", VERSION);      // 2.24.0: the dashboard shows it for a few seconds
                     m.put("setup_needed", !cfg.setupDone && "browser".equals(req.who));   // the setup is done from a laptop: the tablets show their page
                     res.json(200, m);
                     return;

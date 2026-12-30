@@ -399,6 +399,7 @@ a { color: inherit; }
 
 <dialog id="settings">
   <h2>Settings</h2>
+  <div class="small" id="about"></div>
   <div class="field"><label>Count down to the next instruction</label>
     <button class="key" data-ask="countdown">Count down…</button><button class="key" data-cmd="countdown">Count up</button></div>
   <div class="field"><label>Correct the intermediate</label>
@@ -420,7 +421,6 @@ a { color: inherit; }
     <a class="key" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="api/log.csv" download>Download CSV</a>
     <button class="key hold" id="rlog"><i></i>Hold to clear</button></div>
   <div class="logl" id="logl"></div>
-  <div class="small" id="about"></div>
   <form class="stay" method="dialog"><div class="row"><button class="key go">Done</button></div></form>
 </dialog>
 
@@ -488,7 +488,11 @@ $('cambtn').addEventListener('click', () => camPress('stream'));
 $('recbtn').addEventListener('click', () => camPress('rec'));
 function connect() {
   const es = new EventSource('api/stream');
-  es.onmessage = ev => { try { S = JSON.parse(ev.data); lastMsg = Date.now(); render(); } catch (_) {} try { window.rallyAlert(S.alert); } catch (_) {} };
+  let was = null;
+  es.onmessage = ev => { try { S = JSON.parse(ev.data); lastMsg = Date.now(); render(); } catch (_) {}
+    // 2.24.0: the controller has been updated: load its new page (once any open box is closed), or this stays the old one
+    if (S && S.version) { was = was || S.version; if (S.version !== was && !document.querySelector('dialog[open]')) { es.close(); location.reload(); return; } }
+    try { window.rallyAlert(S.alert); } catch (_) {} };
 }
 setInterval(() => document.body.classList.toggle('offline', Date.now() - lastMsg > 3000), 500);
 
@@ -699,7 +703,9 @@ function renderSettings() {
       (e.early_min ? e.early_min + ' min early' : e.late_min ? e.late_min + ' min late' : 'on time') + '</div>').join('');
   const html = rows || '<div class="small">Nothing logged yet: stage times and time controls appear here.</div>';
   if ($('logl').innerHTML !== html) $('logl').innerHTML = html;
-  setText($('about'), 'pitrip ' + s.v);
+  // 2.24.0: the version of the app on this tablet (none in a web browser) and of the controller, which sends this page
+  const mine = window.RallyDashApp && RallyDashApp.version ? String(RallyDashApp.version()) : null;
+  setText($('about'), (mine ? 'This tablet ' + mine + ' · ' : '') + 'Controller ' + (s.version || '?'));
   for (const k of ['units', 'theme']) for (const b of $(k).children) {
     const on = b.dataset.v === s[k];
     b.classList.toggle('on', on);

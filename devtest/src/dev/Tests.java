@@ -2337,6 +2337,7 @@ public final class Tests {
             check(got.equals(Arrays.asList(Json.obj("name", "Trip", "pct", 47, "charging", true), Json.obj("name", "Cam", "pct", 91, "charging", false))),
                     "battery: a paired tablet's and the camera's: " + got);
             check(((Map<String, Object>) snap.invoke(e)).get("batteries").equals(got), "battery: the same on the trip meter");
+            check(Engine.VERSION.equals(((Map<String, Object>) snap.invoke(e)).get("version")), "version: the trip meter is told the controller's");
             e.cameraFeed(Json.obj("slot", 2, "battery", 30, "charging", true), "y");
             check(Json.write(e.dashSnapshot().get("batteries")).contains("Cam 1") && Json.write(e.dashSnapshot().get("batteries")).contains("Cam 2"), "battery: two cameras are numbered");
             e.cameraFeed(Json.obj("slot", 1), "x");
