@@ -37,7 +37,7 @@ public final class DataLogger {
             "inj_duty_pct", "advance_deg", "dwell_ms", "clt_c", "iat_c", "battery_v", "baro_kpa", "boost_target_kpa",
             "boost_duty_pct", "gear", "vss", "oil_pressure", "fuel_pressure", "fuel_temp_c"};
 
-    /** Added at the end of each row for an OBD-II car (values a Speeduino doesn't have). */
+    /** Added at the end of each row for an OBD-II or CAN car (values a Speeduino doesn't have). */
     static final String[] OBD_COLS = {"obd_kmh", "load_pct", "maf_gs", "stft_pct", "ltft_pct", "oil_c", "fuel_pct"};
     private boolean obdCols;
     private final File dir;
@@ -297,7 +297,7 @@ public final class DataLogger {
             head.addAll(Arrays.asList("running", "cranking", "warmup", "sync", "rev_limit", "launch", "clutch",
                     "launch_armed", "clutch_fault", "ecu_secl", "speed"));
             if (c.logRaw) head.add("raw_hex");
-            obdCols = c.link.startsWith("obd");
+            obdCols = c.link.startsWith("obd") || c.link.startsWith("can");
             if (obdCols) head.addAll(Arrays.asList(OBD_COLS));
             if (fresh) w.write(String.join(",", head) + "\n");
             f = w;

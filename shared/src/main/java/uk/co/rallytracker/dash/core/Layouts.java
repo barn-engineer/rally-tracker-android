@@ -173,14 +173,14 @@ public final class Layouts {
     }
 
     // ------------------------------------------------------------------ the shared library in S3
-    static final List<String> SOURCES = Arrays.asList("speeduino", "obd", "none", "any");
+    static final List<String> SOURCES = Arrays.asList("speeduino", "obd", "can", "none", "any");
 
     static String checkSource(String s) {
-        if (!SOURCES.contains(s)) throw new IllegalArgumentException("source must be speeduino, obd, none or any");
+        if (!SOURCES.contains(s)) throw new IllegalArgumentException("source must be speeduino, obd, can, none or any");
         return s;
     }
 
-    /** layouts/<source>/<name>.json: the kind of car a layout was made for (speeduino, obd, none) is in its path. */
+    /** layouts/<source>/<name>.json: the kind of car a layout was made for (speeduino, obd, can, none) is in its path. */
     static String key(String name, String source) {
         return PREFIX + checkSource(source) + "/" + checkName(name) + ".json";
     }

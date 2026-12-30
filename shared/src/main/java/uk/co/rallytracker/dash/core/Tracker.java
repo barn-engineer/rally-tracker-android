@@ -253,7 +253,7 @@ public final class Tracker {
         }
         Peaks lv = live;
         Events ev = events;
-        boolean test = c.gpsSource.equals("sim") || c.link.equals("sim") || c.link.equals("obd_sim");
+        boolean test = c.gpsSource.equals("sim") || c.link.equals("sim") || c.link.equals("obd_sim") || c.link.equals("can_sim");
         List<Map<String, String>> evt = ev == null ? null : ev.take();
         if (test && evt != null) for (Map<String, String> e : evt) e.put("test", "1");
         Map<String, Object> dl = null;

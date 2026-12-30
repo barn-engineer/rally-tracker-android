@@ -3,12 +3,12 @@
      id      what the settings keep (dash_tiles: [{f: id, warn, alarm}, ...])
      group   for the settings page's list
      label, unit, digits (seven-segment digits, decimals included), dp (decimals)
-     get(e, s)  the value: e = the decoded engine data (Speeduino or OBD-II), s = the whole dashboard message
+     get(e, s)  the value: e = the decoded engine data (Speeduino, OBD-II or CAN), s = the whole dashboard message
      sub(e)  optional small text top right
      alarm   the built-in alarm that colours it (RallyDash works these out; see Speeduino.alarms)
      low     its limits are "below" (battery, fuel), not "above"
      abs     its limits apply either way (g, trims, yaw)
-     src     which cars have it: speeduino, obd, any (GPS and motion), or (not given) any car with engine data
+     src     which cars have it: speeduino, obd, can (or several, with spaces), any (GPS and motion), or (not given) any car with engine data
    STOCK is the layout as shipped for a Speeduino car; stockFor(source) gives each kind of car its own. */
 (function () {
   const n = v => (typeof v === 'number' && !Number.isNaN(v) ? v : null);
@@ -23,31 +23,31 @@
     { id: 'map', group: 'Engine', label: 'Manifold', unit: 'kPa', digits: 3, get: e => n(e.map_kpa) },
     { id: 'tps', group: 'Engine', label: 'Throttle', unit: '%', digits: 3, get: e => r(e.tps_pct) },
     { id: 'adv', group: 'Engine', label: 'Ignition', unit: '°', digits: 3, get: e => n(e.advance_deg), sub: () => 'advance' },
-    { id: 'duty', group: 'Engine', src: 'speeduino', label: 'Injector duty', unit: '%', digits: 3, get: e => r(e.inj_duty_pct),
+    { id: 'duty', group: 'Engine', src: 'speeduino can', label: 'Injector duty', unit: '%', digits: 3, get: e => r(e.inj_duty_pct),
       // an OBD-II car has no injector duty: show its engine load instead
       alt: { when: e => e.inj_duty_pct === undefined && e.load_pct !== undefined, label: 'Engine load', get: e => r(e.load_pct) } },
     { id: 'rpm', group: 'Engine', label: 'Engine rpm', unit: '', digits: 4, get: e => n(e.rpm) },
     // Speeduino only
-    { id: 'afr_target', group: 'Speeduino', src: 'speeduino', label: 'AFR target', unit: '', digits: 3, dp: 1, get: e => n(e.afr_target) },
+    { id: 'afr_target', group: 'More engine values', src: 'speeduino can', label: 'AFR target', unit: '', digits: 3, dp: 1, get: e => n(e.afr_target) },
     { id: 've', group: 'Speeduino', src: 'speeduino', label: 'VE', unit: '%', digits: 3, get: e => n(e.ve_pct) },
     { id: 'ego', group: 'Speeduino', src: 'speeduino', label: 'EGO correction', unit: '%', digits: 3, get: e => n(e.ego_corr_pct) },
-    { id: 'pw', group: 'Speeduino', src: 'speeduino', label: 'Pulse width', unit: 'ms', digits: 3, dp: 1, get: e => n(e.pw1_ms) },
+    { id: 'pw', group: 'More engine values', src: 'speeduino can', label: 'Pulse width', unit: 'ms', digits: 3, dp: 1, get: e => n(e.pw1_ms) },
     { id: 'dwell', group: 'Speeduino', src: 'speeduino', label: 'Dwell', unit: 'ms', digits: 3, dp: 1, get: e => n(e.dwell_ms) },
-    { id: 'boost_target', group: 'Speeduino', src: 'speeduino', label: 'Boost target', unit: 'kPa', digits: 3, get: e => n(e.boost_target_kpa) },
+    { id: 'boost_target', group: 'More engine values', src: 'speeduino can', label: 'Boost target', unit: 'kPa', digits: 3, get: e => n(e.boost_target_kpa) },
     { id: 'boost_duty', group: 'Speeduino', src: 'speeduino', label: 'Boost duty', unit: '%', digits: 3, get: e => n(e.boost_duty_pct) },
-    { id: 'baro', group: 'Speeduino', src: 'speeduino', label: 'Barometer', unit: 'kPa', digits: 3, get: e => n(e.baro_kpa) },
-    { id: 'fuel_press', group: 'Speeduino', src: 'speeduino', label: 'Fuel pressure', unit: 'psi', digits: 3, get: e => n(e.fuel_pressure) },
-    { id: 'oil_press', group: 'Speeduino', src: 'speeduino', label: 'Oil pressure', unit: 'psi', digits: 3, get: e => n(e.oil_pressure) },
-    { id: 'fuel_temp', group: 'Speeduino', src: 'speeduino', label: 'Fuel temp', unit: '°C', digits: 3, get: e => n(e.fuel_temp_c) },
+    { id: 'baro', group: 'More engine values', src: 'speeduino can', label: 'Barometer', unit: 'kPa', digits: 3, get: e => n(e.baro_kpa) },
+    { id: 'fuel_press', group: 'More engine values', src: 'speeduino can', label: 'Fuel pressure', unit: 'psi', digits: 3, get: e => n(e.fuel_pressure) },
+    { id: 'oil_press', group: 'More engine values', src: 'speeduino can', label: 'Oil pressure', unit: 'psi', digits: 3, get: e => n(e.oil_pressure) },
+    { id: 'fuel_temp', group: 'More engine values', src: 'speeduino can', label: 'Fuel temp', unit: '°C', digits: 3, get: e => n(e.fuel_temp_c) },
     { id: 'vss', group: 'Speeduino', src: 'speeduino', label: 'ECU speed', unit: 'mph', digits: 3, get: e => n(e.vss) },
     // OBD-II only
-    { id: 'load', group: 'OBD-II', src: 'obd', label: 'Engine load', unit: '%', digits: 3, get: e => r(e.load_pct) },
-    { id: 'maf', group: 'OBD-II', src: 'obd', label: 'Air flow', unit: 'g/s', digits: 4, dp: 1, get: e => n(e.maf_gs) },
-    { id: 'stft', group: 'OBD-II', src: 'obd', label: 'Fuel trim short', unit: '%', digits: 3, get: e => r(e.stft_pct), abs: true },
-    { id: 'ltft', group: 'OBD-II', src: 'obd', label: 'Fuel trim long', unit: '%', digits: 3, get: e => r(e.ltft_pct), abs: true },
-    { id: 'oil_c', group: 'OBD-II', src: 'obd', label: 'Oil temp', unit: '°C', digits: 3, get: e => n(e.oil_c) },
-    { id: 'fuel_lvl', group: 'OBD-II', src: 'obd', label: 'Fuel level', unit: '%', digits: 3, get: e => r(e.fuel_pct), low: true },
-    { id: 'obd_kmh', group: 'OBD-II', src: 'obd', label: 'Car speed', unit: 'km/h', digits: 3, get: e => n(e.obd_kmh) },
+    { id: 'load', group: 'More engine values', src: 'obd can', label: 'Engine load', unit: '%', digits: 3, get: e => r(e.load_pct) },
+    { id: 'maf', group: 'More engine values', src: 'obd can', label: 'Air flow', unit: 'g/s', digits: 4, dp: 1, get: e => n(e.maf_gs) },
+    { id: 'stft', group: 'More engine values', src: 'obd can', label: 'Fuel trim short', unit: '%', digits: 3, get: e => r(e.stft_pct), abs: true },
+    { id: 'ltft', group: 'More engine values', src: 'obd can', label: 'Fuel trim long', unit: '%', digits: 3, get: e => r(e.ltft_pct), abs: true },
+    { id: 'oil_c', group: 'More engine values', src: 'obd can', label: 'Oil temp', unit: '°C', digits: 3, get: e => n(e.oil_c) },
+    { id: 'fuel_lvl', group: 'More engine values', src: 'obd can', label: 'Fuel level', unit: '%', digits: 3, get: e => r(e.fuel_pct), low: true },
+    { id: 'obd_kmh', group: 'More engine values', src: 'obd can', label: 'Car speed', unit: 'km/h', digits: 3, get: e => n(e.obd_kmh) },
     // motion sensors (once calibrated)
     { id: 'g_lon', group: 'Motion', src: 'any', label: 'Accel / brake', unit: 'g', digits: 3, dp: 2, get: (e, s) => s.mo ? s.mo.long_g : null, abs: true },
     { id: 'g_lat', group: 'Motion', src: 'any', label: 'Cornering', unit: 'g', digits: 3, dp: 2, get: (e, s) => s.mo ? Math.abs(s.mo.lat_g) : null, abs: true,
@@ -65,13 +65,14 @@
   const STOCKS = {
     speeduino: STOCK,
     obd: ['clt', 'iat', 'bat', 'load', 'map', 'tps', 'adv', 'maf'],
+    can: ['clt', 'iat', 'afr', 'bat', 'map', 'tps', 'adv', 'obd_kmh'],
     none: ['gps_speed', 'heading', 'alt', 'sats', 'g_lon', 'g_lat', 'g_vert', 'yaw'],
   };
   const stockFor = source => STOCKS[source] || STOCK;
   /* The kind of car from the engine link setting. */
-  const sourceOf = link => (link === 'obd' || link === 'obd_sim' ? 'obd' : link === 'off' ? 'none' : 'speeduino');
+  const sourceOf = link => (link === 'obd' || link === 'obd_sim' ? 'obd' : link === 'can' || link === 'can_sim' ? 'can' : link === 'off' ? 'none' : 'speeduino');
   /* Whether a car of this kind has the value (or light). */
-  const has = (item, source) => !item.src ? source !== 'none' : item.src === 'any' || item.src === source;
+  const has = (item, source) => !item.src ? source !== 'none' : item.src === 'any' || item.src.split(' ').includes(source);
 
   /* Status lights: the Speeduino's status bits, shown as a row of lamps under the gauges. get(e, s) gives
      null (no data: unlit), false (off), true (on, in the light's colour) or {lvl, text} (on, with its own colour

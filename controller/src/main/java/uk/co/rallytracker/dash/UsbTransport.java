@@ -23,15 +23,17 @@ import uk.co.rallytracker.dash.core.Transport;
 
 /**
  * A USB serial adapter (CH340, CP2102, FTDI, PL2303) on the tablet's USB port, through an OTG cable: the Speeduino's
- * adapter or a USB GPS receiver. With both plugged in (through a hub) each finds its own by listening: a GPS talks
+ * adapter, a USB GPS receiver, or (2.23.0) a CAN bus adapter. With both plugged in (through a hub) each finds its own by listening: a GPS talks
  * all the time, the Speeduino's adapter is silent until asked. Or name them in Settings by vendor:product id.
  */
 final class UsbTransport implements Transport {
     static final String ACTION_PERMISSION = "uk.co.rallytracker.dash.USB_PERMISSION";
-    enum Role { ECU, GPS }
+    enum Role { ECU, GPS, CAN }
 
     /** Never open: opening an Arduino's own USB port resets it (the Speeduino would stop). */
     static final int[] ARDUINO_VIDS = {0x2341, 0x2A03, 0x1B4F};
+    /** USB-to-CAN adapters known by their USB ids: the two CANables (slcan firmware). Never picked as a GPS or the Speeduino's. */
+    static final Set<String> CAN_IDS = new HashSet<>(java.util.Arrays.asList("ad50:60c4", "16d0:117e"));
     private static final Set<String> claimed = new HashSet<>();
     private static final Object probing = new Object();
 
@@ -88,13 +90,22 @@ final class UsbTransport implements Transport {
                 UsbDevice u = d.getDevice();
                 if (claimedBy(u) != null) continue;
                 if (!want.isEmpty() && !id(u).equals(want) && !u.getDeviceName().equalsIgnoreCase(want)) continue;
-                if (want.isEmpty() && role == Role.GPS && isArduino(u)) continue;
+                if (want.isEmpty() && role != Role.ECU && isArduino(u)) continue;
+                if (want.isEmpty() && role != Role.CAN && CAN_IDS.contains(id(u))) continue;
                 free.add(d);
             }
-            String what = role == Role.GPS ? "USB GPS" : "USB serial adapter";
+            String what = role == Role.GPS ? "USB GPS" : role == Role.CAN ? "USB CAN adapter" : "USB serial adapter";
             if (free.isEmpty()) {
                 throw new IOException(want.isEmpty() ? "No " + what + " plugged in (it needs an OTG cable)"
                         : "The " + what + " " + want + " is not plugged in");
+            }
+            if (role == Role.CAN && free.size() > 1) {
+                // several: the one known to be a CAN adapter. Never guess: the others may be the Speeduino's or a GPS
+                UsbSerialDriver known = null;
+                for (UsbSerialDriver d : free) if (known == null && CAN_IDS.contains(id(d.getDevice()))) known = d;
+                if (known == null) throw new IOException("choose which USB adapter is the CAN one (Settings, Engine link)");
+                free.clear();
+                free.add(known);
             }
             for (UsbSerialDriver d : free) {
                 if (!m.hasPermission(d.getDevice())) {

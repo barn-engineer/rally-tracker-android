@@ -98,6 +98,8 @@ public final class Tests {
         outbox();
         framer();
         config();
+        canLists();
+        canLink();
         manage();
         sendLocation();
         openApps();
@@ -1729,6 +1731,142 @@ public final class Tests {
         return m;
     }
 
+    /** One message as an adapter sends it, read with an ECU's ready-made list. */
+    static Map<String, Object> can(CanMap m, String... lines) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String l : lines) {
+            Object[] f = CanLink.frame(l);
+            m.read((Long) f[0], (byte[]) f[1], out);
+        }
+        return out;
+    }
+
+    static String canRefused(String json) {
+        try { new Config().apply(Json.obj("can_map", json), true); return null; }
+        catch (IllegalArgumentException e) { return e.getMessage(); }
+    }
+
+    /** 2.23.0: the ready-made CAN lists, against messages worked out by hand from the ECU makers' own tables. */
+    static void canLists() {
+        Config c = new Config();
+        c.apply(Json.obj("link", "can", "can_ecu", "maxxecu"), true);
+        check(c.source().equals("can") && CanMap.kbit(c) == 500, "a CAN car, at the MaxxECU's 500 kbit/s");
+        Map<String, Object> e = can(CanMap.of(c), "t5208B80BC801F503E803", "t53086405E803CEFF7403");
+        check(e.get("rpm").equals(3000) && e.get("tps_pct").equals(45.6) && e.get("map_kpa").equals(101) && e.get("afr").equals(14.7), "MaxxECU 0x520: " + e);
+        check(e.get("battery_v").equals(13.8) && e.get("baro_kpa").equals(100) && e.get("iat_c").equals(-5) && e.get("clt_c").equals(88), "MaxxECU 0x530, below freezing: " + e);
+        c.apply(Json.obj("can_ecu", "haltech"), true);
+        check(CanMap.kbit(c) == 1000, "Haltech: 1000 kbit/s");
+        e = can(CanMap.of(c), "t36080BB803F501C80000", "t36180FAD139500000000", "t3E080E1F0BA500000E74");
+        check(e.get("rpm").equals(3000) && e.get("tps_pct").equals(45.6) && e.get("map_kpa").equals(101), "Haltech 0x360: " + e);
+        check(e.get("fuel_pressure").equals(44) && e.get("oil_pressure").equals(58), "Haltech pressures, absolute kPa to psi: " + e);
+        check(e.get("clt_c").equals(88) && e.get("iat_c").equals(25) && e.get("oil_c").equals(97) && e.get("fuel_temp_c") == null, "Haltech kelvin, and a sensor not fitted: " + e);
+        c.apply(Json.obj("can_ecu", "megasquirt"), true);
+        e = can(CanMap.of(c), "t5E8803F50BB8077001C8", "t5EA89382000000000000", "t5EC800FA000000000000");
+        check(e.get("rpm").equals(3000) && e.get("clt_c").equals(88) && e.get("map_kpa").equals(101) && e.get("tps_pct").equals(45.6), "MegaSquirt 1512, Fahrenheit: " + e);
+        check(e.get("afr_target").equals(14.7) && e.get("afr").equals(13.0) && e.get("obd_kmh").equals(90), "MegaSquirt 1514 and 1516, metres a second: " + e);
+        for (Map.Entry<String, CanMap.Preset> p : CanMap.PRESETS.entrySet())
+            check(CanMap.parse(p.getValue().rows).size() == p.getValue().rows.size(), "the " + p.getKey() + " list passes its own checks, so it can be copied");
+
+        check(CanLink.frame("t36080BB8") == null && CanLink.frame("r3608") == null && CanLink.frame("z") == null && CanLink.frame("t9998" + "0011223344556677") == null
+                && CanLink.frame("tXYZ10B") == null, "cut short, requests, acknowledgements and nonsense are passed over");
+        Object[] f = CanLink.frame("T18FF50E52AA55" + "1F3C");
+        check(((Long) f[0]) == (0x18FF50E5L | CanMap.EXT) && Arrays.equals((byte[]) f[1], new byte[]{(byte) 0xAA, 0x55}), "a long ID, with the adapter's clock after it");
+
+        c.apply(Json.obj("can_ecu", "custom", "can_map", "[{\"f\":\"rpm\",\"id\":\"0x3e8\",\"at\":2,\"type\":\"u16be\",\"when\":0,\"is\":0},"
+                + "{\"f\":\"clt_c\",\"id\":\"3E8\",\"at\":6,\"type\":\"u16be\",\"add\":\"-50\",\"when\":0,\"is\":2}]"), true);
+        e = can(CanMap.of(c.copy()), "t3E8800000BB800000000", "t3E880200000000000087");
+        check(e.get("rpm").equals(3000) && e.get("clt_c").equals(85) && e.size() == 2, "your own list, with two pages under one ID, kept in the settings: " + e);
+        check(CanMap.kbit(c) == 500, "your own list: 500 kbit/s unless set");
+        c.apply(Json.obj("can_kbit", "250"), true);
+        check(CanMap.kbit(c.copy()) == 250, "the bus speed set");
+        String rpm = "{\"f\":\"rpm\",\"id\":\"360\",\"at\":0,\"type\":\"u16be\"}";
+        check(canRefused("[" + rpm + "]") == null, "a short list is fine");
+        check(canRefused("[" + rpm + "," + rpm + "]").contains("twice"), "refused: a value twice");
+        check(canRefused("[" + rpm.replace("rpm", "clt_c") + "]").contains("engine rpm"), "refused: no engine rpm");
+        check(canRefused("[" + rpm.replace("360", "") + "]").contains("hex") && canRefused("[" + rpm.replace("360", "9FF") + "]").contains("too big"), "refused: a bad message ID");
+        check(canRefused("[" + rpm.replace("\"at\":0", "\"at\":7") + "]").startsWith("can_map: Engine rpm: ") && canRefused("[" + rpm.replace("\"at\":0", "\"at\":7") + "]").contains("runs off the end"), "refused, naming the value: past the end of the message");
+        check(canRefused("[" + rpm.replace("u16be", "float") + "]").contains("number type"), "refused: a number type it doesn't know");
+    }
+
+    /** Runs a CAN link on an adapter until there are n readings, or for s seconds. */
+    static List<Map<String, Object>> canRun(Config c, DashState st, Transport t, int n, double s, Map<String, Object> info) throws Exception {
+        List<Map<String, Object>> got = Collections.synchronizedList(new ArrayList<Map<String, Object>>());
+        CanLink l = new CanLink(c, st, x -> t, (e, raw, now) -> got.add(e));
+        l.start();
+        long end = System.currentTimeMillis() + (long) (s * 1000);
+        while (System.currentTimeMillis() < end && got.size() < n) Thread.sleep(20);
+        info.putAll(l.info());
+        l.shutdown();
+        l.join(2000);
+        return got;
+    }
+
+    /** 2.23.0: the CAN link, with both families of adapter, and with things that aren't one. */
+    @SuppressWarnings("unchecked")
+    static void canLink() throws Exception {
+        for (String ecu : CanMap.PRESETS.keySet()) {
+            Config c = new Config();
+            c.apply(Json.obj("link", "can_sim", "can_ecu", ecu), true);
+            boolean answers = ecu.equals("haltech");
+            DashState st = new DashState();
+            SimCanTransport t = new SimCanTransport(c, answers);
+            Map<String, Object> info = new LinkedHashMap<>();
+            List<Map<String, Object>> got = canRun(c, st, t, 15, 10, info);
+            check(got.size() >= 15 && "ok".equals(st.link.get("state")), ecu + " readings from the simulator: " + got.size() + " " + st.link);
+            check(t.got.toString().startsWith(answers ? "C V S8 L " : "C V S6 M1 O "), "opened listening only: " + t.got);
+            check(!t.got.toString().matches("(?s).*\\b[tTrRdDbB][0-9A-F].*"), "nothing was sent to the car");
+            Map<String, Object> e = got.get(got.size() - 1);
+            check(e.get("rpm") instanceof Integer && ((Number) e.get("clt_c")).intValue() >= 29 && ((Number) e.get("clt_c")).intValue() < 60
+                    && ((Number) e.get("battery_v")).doubleValue() > 12 && "can".equals(e.get("source")) && Speeduino.alarms(e, c) != null, ecu + " as the dash wants it: " + e);
+            check(Obd.forAws(e).containsKey("rpm") && Obd.forAws(e).containsKey("clt_c"), "the tracker's readable fields");
+            List<Object> ids = (List<Object>) info.get("messages");
+            check(ids.size() == CanMap.of(c).all().size() && Boolean.TRUE.equals(((Map<String, Object>) ids.get(0)).get("used")), "the messages seen: " + ids.size());
+        }
+        // the ECU in the car isn't the one chosen
+        Config maxx = new Config(), halt = new Config();
+        maxx.apply(Json.obj("link", "can_sim"), true);
+        halt.apply(Json.obj("link", "can_sim", "can_ecu", "haltech"), true);
+        DashState st = new DashState();
+        Map<String, Object> info = new LinkedHashMap<>();
+        List<Map<String, Object>> got = canRun(halt, st, new SimCanTransport(maxx, false), 1, 4.5, info);
+        check(got.isEmpty() && "no_match".equals(st.link.get("state")) && !((List<Object>) info.get("messages")).isEmpty(), "the wrong ECU says so, and shows what it sees: " + st.link);
+        // an adapter that can't just listen, a GPS, and something that doesn't answer
+        for (String what : new String[]{"no L", "gps", "dumb"}) {
+            StringBuilder sent = new StringBuilder(), reply = new StringBuilder();
+            Transport t = new Transport() {
+                @Override public void open() {}
+                @Override public int read(byte[] b, int ms) {
+                    try { Thread.sleep(5); } catch (InterruptedException ignored) {}
+                    int n = reply.length();
+                    for (int i = 0; i < n; i++) b[i] = (byte) reply.charAt(i);
+                    reply.setLength(0);
+                    return n;
+                }
+                @Override public void write(byte[] d) {
+                    String s = new String(d, StandardCharsets.US_ASCII).trim();
+                    sent.append(s).append(' ');
+                    if (what.equals("gps")) reply.append("$GPRMC,,V\r\n");
+                    if (what.equals("no L")) reply.append(s.equals("V") ? "V1010\r" : s.equals("L") ? "\u0007" : "\r");
+                }
+                @Override public void drain() { reply.setLength(0); }
+                @Override public void close() {}
+                @Override public String name() { return what; }
+            };
+            st = new DashState();
+            canRun(maxx, st, t, 1, 1.5, info);
+            check(sent.toString().trim().equals(what.equals("no L") ? "C V S6 L" : "C V") && !"ok".equals(st.link.get("state")), what + ": not opened, and sent no more: " + sent + st.link);
+        }
+        // the engine log has the values a Speeduino doesn't, at the end, as an OBD-II car's has
+        File dir = java.nio.file.Files.createTempDirectory("canlog").toFile();
+        DataLogger lg = new DataLogger(maxx, dir);
+        lg.add(Obd.asEcu(Json.obj("rpm", 3000, "obd_kmh", 88, "oil_c", 97)), null, 100, 30.0);
+        String run = lg.currentStamp();
+        lg.close();
+        List<String> el = java.nio.file.Files.readAllLines(new File(dir, "pidash-" + run + ".csv").toPath());
+        check(el.get(0).endsWith(",obd_kmh,load_pct,maf_gs,stft_pct,ltft_pct,oil_c,fuel_pct") && el.get(1).endsWith(",88,,,,,97,"), "the CAN car's log: " + el.get(1));
+        check(Engine.linkKind(maxx).equals("can") && Engine.linkKind(new Config()).equals("speeduino"), "which kind of link");
+    }
+
     static void outbox() throws IOException {
         File d = java.nio.file.Files.createTempDirectory("ob").toFile();
         Outbox o = new Outbox(d, 1000);
@@ -2170,7 +2308,9 @@ public final class Tests {
                 && l.get(1).equals(Json.obj("type", "trip", "pct", 18, "charging", false)), "battery: each tablet's, the driver's first: " + l);
         for (String bad : new String[]{null, "", "101", "-5", "83%", "<b>", "9999"}) p.battery(p.check(dash, null), bad);
         check(p.batteries().equals(l), "battery: nonsense is ignored");
-        check(!Json.write(p.devices()).contains("83"), "battery: not kept with the pairing");
+        // by name: the figure itself can turn up by chance in a time or an ID
+        String kept = (Json.write(p.devices()) + new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).toLowerCase(Locale.ROOT);
+        check(kept.contains("dash tablet") && !kept.contains("batt") && !kept.contains("pct") && !kept.contains("charging"), "battery: not kept with the pairing: " + kept);
         String both = p.add("Trip tablet", "trip", "10.0.0.2", tag);
         Thread.sleep(20);
         p.battery(p.check(both, null), "82");

@@ -93,6 +93,8 @@ section[hidden] { display: none; }
   <div id="linkChoices"></div>
   <div class="field" id="devBox" hidden><label for="dev" id="devLabel">Device</label><select id="dev"></select>
     <p class="muted" id="devNote" style="margin:4px 0 0"></p></div>
+  <div class="field" id="ecuBox" hidden><label for="ecu">ECU</label><select id="ecu"></select>
+    <p class="muted" id="ecuNote" style="margin:4px 0 0"></p></div>
   <button type="button" id="linkSave">Use this and test it</button>
   <div class="live" id="linkLive">Not tested yet</div>
 </section>
@@ -309,13 +311,16 @@ const LINKS = [
   { v: 'bluetooth', t: 'Speeduino over Bluetooth', s: 'The HC-05 module in the car, paired in Android first' },
   { v: 'usb', t: 'Speeduino over USB', s: 'A USB serial cable on an OTG adapter' },
   { v: 'obd', t: 'OBD-II adapter', s: 'An ELM327 adapter (Vgate iCar, Veepeak…) in the car\'s OBD-II port' },
+  { v: 'can', t: 'CAN bus (experimental)', s: 'A USB CAN adapter wired to a MaxxECU, Haltech, MegaSquirt or other ECU. It only listens' },
   { v: 'off', t: 'No engine data', s: 'GPS, motion and the trip meter only' },
   { v: 'sim', t: 'Simulated Speeduino (for testing)' },
-  { v: 'obd_sim', t: 'Simulated OBD-II car (for testing)' }];
-let linkPick = null, linkTimer = null;
+  { v: 'obd_sim', t: 'Simulated OBD-II car (for testing)' },
+  { v: 'can_sim', t: 'Simulated CAN bus (for testing)' }];
+let canInfo = null, linkPick = null, linkTimer = null;
 async function drawEngine() {
   await status();
   try { devs = await (await fetch('api/devices')).json(); } catch (_) {}
+  try { canInfo = await (await fetch('api/can')).json(); } catch (_) {}
   linkPick = S.settings.link;
   choices($('linkChoices'), 'link', LINKS, linkPick, v => { linkPick = v; drawDev(); });
   drawDev();
@@ -324,7 +329,8 @@ async function drawEngine() {
 }
 function drawDev() {
   const c = S.settings, box = $('devBox'), sel = $('dev');
-  box.hidden = !['bluetooth', 'usb', 'obd'].includes(linkPick);
+  box.hidden = !['bluetooth', 'usb', 'obd', 'can'].includes(linkPick);
+  drawEcu(c);
   let opts = [], cur = '';
   if (linkPick === 'bluetooth') {
     $('devLabel').textContent = 'Bluetooth module'; cur = c.bt_device || '';
@@ -334,6 +340,10 @@ function drawDev() {
     $('devLabel').textContent = 'USB device'; cur = c.usb_device || '';
     opts = [['', 'Find it automatically']].concat(devs.usb.map(d => [d.id, d.name]));
     $('devNote').textContent = 'Plug the cable in first.';
+  } else if (linkPick === 'can') {
+    $('devLabel').textContent = 'USB CAN adapter'; cur = c.can_device || '';
+    opts = [['', 'Find it automatically']].concat(devs.usb.map(d => [d.id, d.name]));
+    $('devNote').textContent = 'A CANable or similar, with slcan firmware, on an OTG adapter. Plug it in first.';
   } else if (linkPick === 'obd') {
     $('devLabel').textContent = 'OBD-II adapter'; cur = c.obd_device || '';
     opts = [['', 'The first paired adapter with OBD, ELM or Vgate in its name']].concat(devs.bluetooth.map(d => [d.address, d.name + ' (paired)']))
@@ -344,11 +354,20 @@ function drawDev() {
   }
   sel.innerHTML = opts.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
 }
+function drawEcu(c) {
+  $('ecuBox').hidden = !['can', 'can_sim'].includes(linkPick);
+  if ($('ecuBox').hidden || !canInfo) return;
+  const E = canInfo.ecus, note = () => { $('ecuNote').textContent = (E[$('ecu').value] || { note: 'Your own list of messages: make it in Settings, Engine link.' }).note; };
+  $('ecu').innerHTML = Object.keys(E).map(k => '<option value="' + k + '">' + esc(E[k].title) + '</option>').join('') + '<option value="custom">Another ECU (your own list)</option>';
+  $('ecu').value = c.can_ecu; $('ecu').onchange = note; note();
+}
 $('linkSave').onclick = async () => {
   const b = { link: linkPick };
   if (linkPick === 'bluetooth') b.bt_device = $('dev').value;
   if (linkPick === 'usb') b.usb_device = $('dev').value;
   if (linkPick === 'obd') b.obd_device = $('dev').value;
+  if (linkPick === 'can') b.can_device = $('dev').value;
+  if (!$('ecuBox').hidden && $('ecu').value) b.can_ecu = $('ecu').value;
   if (await set(b)) msg('Saved: testing…');
 };
 async function liveLink() {
@@ -357,7 +376,7 @@ async function liveLink() {
   if (S.settings.link === 'off') { el.className = 'live'; el.textContent = 'No engine data: fine for GPS and motion only.'; return; }
   el.className = 'live ' + (S.fresh ? 'ok' : L.state === 'error' ? 'bad' : '');
   el.innerHTML = S.fresh
-    ? '<b>Working.</b> ' + esc(Math.round(e.rpm)) + ' rpm, coolant ' + esc(e.clt_c) + ' °C · ' + esc(S.rate_hz) + ' readings a second' +
+    ? '<b>Working.</b> ' + esc(Math.round(e.rpm)) + ' rpm, coolant ' + (e.clt_c === undefined ? 'not given' : esc(e.clt_c) + ' °C') + ' · ' + esc(S.rate_hz) + ' readings a second' +
       (S.obd ? '<br><span class="muted">' + esc(S.obd.adapter || '') + ' · ' + esc(S.obd.protocol || '') + ' · ' + esc(S.obd.pids || 0) + ' values offered</span>' : '')
     : esc(L.message || L.state || 'Waiting…');
 }
@@ -400,7 +419,7 @@ async function liveGps() {
 
 // ------------------------------------------------------------ 4. the dash
 let dashPick = 'stock', lib = [], local = [], source = 'speeduino';
-const SOURCE_NAME = { speeduino: 'Speeduino', obd: 'OBD-II', none: 'no engine data', any: 'any car' };
+const SOURCE_NAME = { speeduino: 'Speeduino', obd: 'OBD-II', can: 'CAN bus', none: 'no engine data', any: 'any car' };
 async function drawDash() {
   let j = {};
   try { j = await (await fetch('api/layouts')).json(); } catch (_) {}

@@ -146,6 +146,7 @@ final class AndroidPlatform implements Platform {
             switch (c.link) {
                 case "bluetooth": return new BtTransport(c.btDevice, false);
                 case "usb": return new UsbTransport(ctx, c.baud, UsbTransport.Role.ECU, c.usbDevice);
+                case "can": return new UsbTransport(ctx, c.baud, UsbTransport.Role.CAN, c.canDevice);
                 case "sim": return new SimTransport(c.launchByte);
                 case "obd":
                     // "ble:<address>" = a Bluetooth LE adapter found by a scan; otherwise a paired (classic) one

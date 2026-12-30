@@ -141,7 +141,7 @@ table.lib td.act button { margin-left: 4px; }
   </aside>
 </main>
 
-<script src="fields.js"></script>
+<script src="fields.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[c]);
@@ -150,7 +150,7 @@ const TOP = ['show_gear', 'speed_source', 'speed_unit', 'shift_start', 'shift_rp
 let onCar = null;            // the layout on the car's screens
 let L = null;                // the layout being designed: {tiles: 'stock' | [{f, warn, alarm}], ...top row}
 let picked = -1, theme = 'night', pin = '', ready = false, source = 'speeduino', showAll = false;
-const SOURCE_NAME = { speeduino: 'Speeduino', obd: 'OBD-II', none: 'no engine data', any: 'any car' };
+const SOURCE_NAME = { speeduino: 'Speeduino', obd: 'OBD-II', can: 'CAN bus', none: 'no engine data', any: 'any car' };
 
 function msg(t, bad) { $('msg').textContent = t || ''; $('msg').className = bad ? 'bad' : ''; }
 const stockRows = () => F.stockFor(source).map(f => ({ f, warn: null, alarm: null }));

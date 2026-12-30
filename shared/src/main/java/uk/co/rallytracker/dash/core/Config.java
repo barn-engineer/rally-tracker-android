@@ -36,6 +36,14 @@ public final class Config {
     public int gpsSimHz = 5;
     /** The OBD-II adapter (link = obd): a Bluetooth address or name; empty = the first paired one with OBD in its name. */
     public String obdDevice = "";
+    /**
+     * 2.23.0: the CAN bus (link = can). The USB adapter ("vvvv:pppp", or empty = find it), the ECU (a ready-made list in
+     * CanMap, or "custom" for the owner's own, canMap) and the bus speed in kbit/s (0 = the list's own).
+     */
+    public String canDevice = "";
+    public String canEcu = "maxxecu";
+    public int canKbit = 0;
+    public List<Map<String, Object>> canMap = new ArrayList<>();
     /** The car's name, for people (the status page); its identity in AWS is the thing name. */
     public String vehicleName = "";
     /** Where to register with a code; empty = Registration.DEFAULT_URL (the Rally Tracker web app). */
@@ -172,6 +180,7 @@ public final class Config {
         m.put("poll_hz", pollHz); m.put("reply_timeout_ms", replyTimeoutMs); m.put("expect_length", expectLength);
         m.put("stale_s", staleS); m.put("request", String.format("%02X", request)); m.put("launch_byte", launchByte);
         m.put("squirts_per_cycle", squirts); m.put("usb_device", usbDevice);
+        m.put("can_device", canDevice); m.put("can_ecu", canEcu); m.put("can_kbit", canKbit == 0 ? "auto" : (Object) canKbit); m.put("can_map", new ArrayList<Object>(canMap));
         m.put("gps_source", gpsSource); m.put("gps_sim_hz", gpsSimHz); m.put("vehicle_name", vehicleName); m.put("register_url", registerUrl); m.put("obd_device", obdDevice); m.put("gps_bt_device", gpsBtDevice); m.put("gps_usb_device", gpsUsbDevice);
         m.put("gps_baud", gpsBaud == 0 ? "auto" : (Object) gpsBaud);
         m.put("upload", upload); m.put("s3_bucket", s3Bucket); m.put("s3_region", s3Region); m.put("s3_prefix", s3Prefix);
@@ -245,9 +254,9 @@ public final class Config {
         return out;
     }
 
-    /** Where the engine data comes from: speeduino, obd or none. The stock dash and the designer's lists follow it. */
+    /** Where the engine data comes from: speeduino, obd, can or none. The stock dash and the designer's lists follow it. */
     public String source() {
-        return link.equals("obd") || link.equals("obd_sim") ? "obd" : link.equals("off") ? "none" : "speeduino";
+        return link.equals("obd") || link.equals("obd_sim") ? "obd" : link.equals("can") || link.equals("can_sim") ? "can" : link.equals("off") ? "none" : "speeduino";
     }
 
     @SuppressWarnings("unchecked")
@@ -349,7 +358,17 @@ public final class Config {
     @SuppressWarnings("unchecked")
     private void set(String k, Object v) {
         switch (k) {
-            case "link": link = oneOf(v, "bluetooth", "usb", "sim", "obd", "obd_sim", "off"); break;
+            case "link": link = oneOf(v, "bluetooth", "usb", "sim", "obd", "obd_sim", "can", "can_sim", "off"); break;
+            case "can_device": canDevice = text(v, 64); break;
+            case "can_ecu": canEcu = oneOf(v, "maxxecu", "haltech", "megasquirt", "custom"); break;
+            case "can_kbit": {
+                String k2 = v == null ? "" : v.toString().trim().toLowerCase(Locale.ROOT);
+                int n = k2.isEmpty() || k2.equals("auto") ? 0 : intIn(v, 0, 1000);
+                if (n != 0 && n != 125 && n != 250 && n != 500 && n != 1000) throw new IllegalArgumentException("must be auto, 125, 250, 500 or 1000");
+                canKbit = n;
+                break;
+            }
+            case "can_map": canMap = CanMap.parse(v); break;
             case "obd_device": obdDevice = text(v, 64); break;
             case "bt_device": btDevice = text(v, 64); break;
             case "usb_device": usbDevice = text(v, 64); break;

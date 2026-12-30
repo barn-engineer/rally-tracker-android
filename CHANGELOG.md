@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.23.0
+
+**CAN bus, as another way to get engine data** (experimental). It's for cars whose ECU sends its readings on a CAN bus, through
+a USB CAN adapter on the controller phone. The gauges, alarms, logs and tracking then work as they do now. A Speeduino or
+OBD-II car carries on exactly as before.
+
+- **It only listens.** RallyDash never sends anything on the car's CAN bus, and won't use an adapter that can't just listen.
+- **Ready-made lists for MaxxECU, Haltech and MegaSquirt.** CAN is a standard way to send messages, but each make of ECU puts
+  different things in them. MaxxECU's list leaves out oil and fuel pressure, as MaxxECU doesn't say how they're measured.
+- **Any other ECU: your own list.** In Settings, fill in which message holds each value, or start from a ready-made list and
+  change it. The page also shows the messages arriving now.
+- **A CAN bus simulator**, to see it on the dash without any hardware.
+- A value whose message stops arriving goes blank, rather than showing its last reading.
+
+**Fixed: "are you sure?" questions on the controller's own screen.** The app never showed them, so buttons such as deleting a
+layout or clearing the calibration did nothing there. (They worked from a tablet or a laptop.)
+
+To deploy: publish the apps; nothing is needed in RallyDash Cloud. To try it: Settings, Engine link, **CAN bus simulator**, and
+look at the dashboard; then change it back. **Not yet tried with a real adapter and ECU**: until it has been, check every
+reading against the ECU's own software.
+
 ## 2.22.0
 
 **The controller's own screen is simpler, and says plainly whether the car is being tracked.**

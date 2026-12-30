@@ -80,6 +80,10 @@ details.adv .grid { margin-top: 8px; }
 .gauges td:first-child { color: var(--muted); width: 2em; }
 .gauges td input { width: 6.5em; }
 .gauges select { width: 100%; }
+.scroll { overflow-x: auto; }
+#can-table { min-width: 1000px; } #can-table select[data-p=type] { min-width: 5.5em; } #can-table td:first-child select { min-width: 13em; }
+#can-table td { white-space: nowrap; } #can-table td input { width: 5.5em; } #can-table td input[data-p=mul], #can-table td input[data-p=add] { width: 7em; }
+#can-seen td { font-variant-numeric: tabular-nums; }
 .checks div { padding: 2px 0; } .checks .fail { color: var(--bad); font-weight: 600; }
 .term { background: #000; color: #FFB21A; font: 14px/1.35 ui-monospace, Menlo, Consolas, monospace; padding: 10px;
   height: 260px; overflow: auto; white-space: pre-wrap; border: 2px solid var(--rule); }
@@ -112,7 +116,9 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
         <label>Connection <select data-key="link">
           <option value="bluetooth">Bluetooth module (HC-05 / HC-06)</option><option value="usb">USB serial adapter</option>
           <option value="obd">OBD-II adapter (ELM327: Bluetooth or Bluetooth LE)</option>
+          <option value="can">CAN bus, through a USB CAN adapter (experimental)</option>
           <option value="sim">Speeduino simulator (made-up engine)</option><option value="obd_sim">OBD-II simulator (made-up car)</option>
+          <option value="can_sim">CAN bus simulator (made-up car)</option>
           <option value="off">Off</option></select></label>
         <label>OBD-II adapter <select data-key="obd_device" class="obdsel"></select>
           <small>Classic Bluetooth: pair it in Android's Bluetooth settings first (PIN 1234 or 0000).
@@ -121,6 +127,29 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
           <small>Pair it first in Android's Bluetooth settings (PIN usually 1234). <a href="#" class="refresh">Refresh</a></small></label>
         <label>USB adapter <select data-key="usb_device" class="usbsel"></select><small>Only matters with two USB adapters (ECU and GPS) on a hub</small></label>
         <label>USB baud rate <input data-key="baud" type="number" inputmode="numeric"><small>The Speeduino's secondary serial speed</small></label>
+      </div>
+      <div class="gauges" id="canBox" hidden>
+        <p class="note">RallyDash only listens to the CAN bus: it never sends anything to the car. Not yet tried with a real adapter and ECU, so check
+          the readings against the ECU's own software before relying on them.</p>
+        <div class="top">
+          <label>ECU <select data-key="can_ecu" id="can-ecu"></select></label>
+          <label>Bus speed <select data-key="can_kbit"><option value="auto">Automatic</option><option value="125">125 kbit/s</option>
+            <option value="250">250 kbit/s</option><option value="500">500 kbit/s</option><option value="1000">1000 kbit/s (1 Mbit/s)</option></select></label>
+          <label>USB CAN adapter <select data-key="can_device" class="usbsel"></select></label>
+        </div>
+        <p class="muted" id="can-note"></p>
+        <input type="hidden" data-key="can_map">
+        <details class="adv" id="can-list"><summary>The list of messages</summary><div class="scroll"><table id="can-table"><thead><tr><th>Value</th><th>Message ID</th><th>First byte</th><th>Number type</th><th>× by</th><th>then +</th>
+          <th>Page byte</th><th>is</th><th></th></tr></thead><tbody></tbody></table></div>
+        <div class="actions"><button type="button" id="can-copy">Make my own list from this one</button><button type="button" id="can-add">Add a value</button></div></details>
+        <details class="adv" id="can-help"><summary>How to fill in the list</summary>
+          <p>Copy each line from the ECU maker's CAN table. <b>Message ID</b> is in hex. <b>First byte</b> counts from 0. <b>Number type</b>: u16 is a
+            two-byte number, s16 one that can be negative; <i>le</i> means the smallest byte comes first (Intel, little endian), <i>be</i> the largest first
+            (Motorola, big endian). The reading is the number, <b>× by</b> the first figure, <b>then +</b> the second.</p>
+          <p>From lambda to air-fuel ratio, multiply by 14.7. From kPa to psi, multiply by 0.145. From kelvin, add −273.15. From Fahrenheit, multiply by
+            0.5556 and add −17.78. <b>Page byte</b> is only for an ECU that sends several pages with one ID: which byte numbers the page, and which page.</p></details>
+        <details class="adv" id="can-seen"><summary>Messages on the bus now</summary><div class="scroll"><table><thead><tr><th>ID</th><th>A second</th><th>Data (hex)</th><th></th></tr></thead>
+          <tbody></tbody></table></div><p class="muted" id="can-none"></p></details>
       </div>
       <details class="adv"><summary>Advanced</summary><div class="grid">
         <label>Mode <select data-key="mode"><option value="poll">Poll: ask 10 times a second</option><option value="listen">Listen: something else asks</option></select></label>
@@ -391,11 +420,12 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
   </form>
 </dialog>
 
-<script src="fields.js"></script>
+<script src="fields.js?v=2"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const all = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+let CAN = null, canRows = [];      // the CAN bus lists (used as soon as the page starts)
 let S = null, logAfter = 0, pin = '', orig = {}, devs = { bluetooth: [], usb: [] };
 const trip = location.protocol + '//' + location.hostname + ':8090/';
 $('triplink').href = trip; $('triplink2').href = trip;
@@ -450,6 +480,7 @@ function fillFields(root) {
     const k = el.dataset.key;
     if (k === 'admin_pin') { el.value = ''; el.placeholder = c.admin_pin_set ? 'set: type a new one to change it' : 'none'; orig[k] = ''; return; }
     if (k === 'dash_tiles') { el.value = JSON.stringify(c[k] || []); orig[k] = el.value; el.classList.remove('dirty'); gLoad(); return; }
+    if (k === 'can_map') { el.value = JSON.stringify(c[k] || []); orig[k] = el.value; el.classList.remove('dirty'); canRows = JSON.parse(el.value); canDraw(); return; }
     if (el.type === 'checkbox') el.checked = !!c[k];
     else if (el.classList.contains('btsel') || el.classList.contains('usbsel') || el.classList.contains('obdsel')) fillDevices(el, shown(c[k]));
     else el.value = shown(c[k]);
@@ -671,15 +702,16 @@ async function refresh() {
 
   const L = s.link || {};
   const lw = { ok: ['ok', 'OK'], waiting: ['warn', 'Waiting'], stale: ['bad', 'Stale'], bad_data: ['bad', 'Bad data'],
-    no_port: ['bad', 'No link'], off: ['warn', 'Off'], error: ['bad', 'Error'], starting: ['warn', 'Starting'] }[L.state] || ['warn', L.state];
+    no_port: ['bad', 'No link'], no_car: ['warn', 'No car'], no_match: ['bad', 'No match'], off: ['warn', 'Off'], error: ['bad', 'Error'], starting: ['warn', 'Starting'] }[L.state] || ['warn', L.state];
   card('ecu', lw[0], lw[1], L.state === 'ok' ? '' : L.message);
   const e = s.ecu;
   const linkName = { bluetooth: 'Speeduino over Bluetooth', usb: 'Speeduino over USB', sim: 'Speeduino simulator',
-    obd: 'OBD-II adapter', obd_sim: 'OBD-II simulator', off: 'Off' }[c.link] || c.link;
-  const ob = s.obd || {};
+    obd: 'OBD-II adapter', obd_sim: 'OBD-II simulator', can: 'CAN bus', can_sim: 'CAN bus simulator', off: 'Off' }[c.link] || c.link;
+  const ob = s.obd || s.can || {};
+  canSeen(s.can);
   dl('d-ecu', [['Connection', linkName], ['Link', L.port], ['Adapter', ob.adapter], ['Protocol', ob.protocol],
-    ['Values offered', ob.pids], [s.obd ? 'Readings' : 'Replies', s.fresh ? s.rate_hz + ' a second' : null],
-    ['RPM', e ? e.rpm : null], ['Coolant', e ? e.clt_c + ' °C' : null], ['Battery', e ? e.battery_v + ' V' : null]]);
+    ['Values offered', ob.pids], ['Bus speed', ob.kbit ? ob.kbit + ' kbit/s' : null], [s.obd || s.can ? 'Readings' : 'Replies', s.fresh ? s.rate_hz + ' a second' : null],
+    ['RPM', e ? e.rpm : null], ['Coolant', e && e.clt_c !== undefined ? e.clt_c + ' °C' : null], ['Battery', e && e.battery_v !== undefined ? e.battery_v + ' V' : null]]);
 
   const g = s.gps;
   const gw = g.state === 'fix' ? ['ok', 'Fix'] : g.state === 'no_permission' ? ['bad', 'Not allowed'] : g.state === 'off' ? ['bad', 'Off']
@@ -851,8 +883,82 @@ async function keep(ask, everyMs) {
     await new Promise(r => setTimeout(r, everyMs));
   }
 }
-devices().then(() => keep(refresh, FAR ? 4000 : 1000));
+Promise.all([devices(), canLoad()]).then(() => keep(refresh, FAR ? 4000 : 1000));
 keep(logs, FAR ? 8000 : 2000);
+
+// ------------------------------------------------------------ the CAN bus: which message holds which value
+
+const canKey = k => document.querySelector('#c-ecu [data-key="' + k + '"]');
+const canLink = () => ['can', 'can_sim'].includes(canKey('link').value);
+async function canLoad() {
+  if (!CAN) { try { CAN = await (await fetch('api/can')).json(); } catch (_) { return; } }
+  const E = CAN.ecus;
+  $('can-ecu').innerHTML = Object.keys(E).map(k => '<option value="' + k + '">' + esc(E[k].title) + '</option>').join('') + '<option value="custom">Another ECU (my own list)</option>';
+}
+function canDraw() {
+  $('canBox').hidden = !canLink();
+  if (!CAN || !canLink()) return;
+  const E = CAN.ecus[$('can-ecu').value], own = !E, rows = own ? canRows : E.rows, off = own ? '' : ' disabled';
+  $('can-note').textContent = own ? (rows.length ? 'Your own list. It must have engine rpm.' : 'Your list is empty: add engine rpm first.') + ' On Automatic, the bus speed is 500 kbit/s.' : E.note + ' Its bus speed is ' + E.kbit + ' kbit/s.';
+  if (own) $('can-list').open = true;
+  $('can-copy').hidden = own; $('can-add').hidden = !own; $('can-help').hidden = !own;
+  const num = (i, p, v, step) => '<td><input type="number" step="' + step + '" aria-label="' + p + '" data-i="' + i + '" data-p="' + p + '" value="' + (v ?? '') + '"' + off + '></td>';
+  // the ready-made lists' figures, without the long tails of the unit changes
+  const tidy = v => own || typeof v !== 'number' ? v : +v.toPrecision(5);
+  $('can-table').querySelector('tbody').innerHTML = rows.map((r, i) => '<tr><td><select aria-label="value" data-i="' + i + '" data-p="f"' + off + '>' +
+    CAN.fields.map(f => '<option value="' + f.f + '"' + (f.f === r.f ? ' selected' : '') + '>' + esc(f.label + ' (' + f.unit + ')') + '</option>').join('') + '</select></td>' +
+    '<td><input aria-label="message ID" data-i="' + i + '" data-p="id" value="' + esc(r.id ?? '') + '"' + off + '></td>' + num(i, 'at', r.at, 1) +
+    '<td><select aria-label="number type" data-i="' + i + '" data-p="type"' + off + '>' + CAN.types.map(t => '<option' + (t === r.type ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></td>' +
+    num(i, 'mul', tidy(r.mul), 'any') + num(i, 'add', tidy(r.add), 'any') + num(i, 'when', r.when, 1) + num(i, 'is', r.is, 1) +
+    '<td>' + (own ? '<button type="button" data-del="' + i + '" aria-label="Remove this row">Remove</button>' : '') + '</td></tr>').join('');
+}
+function canStore() {
+  const el = canKey('can_map');
+  el.value = JSON.stringify(canRows);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+canKey('link').addEventListener('change', canDraw);
+$('can-ecu').addEventListener('change', () => {
+  // a speed set for the last ECU is likely wrong for this one: back to automatic
+  const k = canKey('can_kbit');
+  if (k.value !== 'auto') { k.value = 'auto'; k.dispatchEvent(new Event('input', { bubbles: true })); }
+  canDraw();
+});
+$('can-table').addEventListener('change', ev => {
+  const el = ev.target, p = el.dataset.p;
+  if (p === undefined) return;
+  const r = canRows[+el.dataset.i];
+  if (el.type !== 'number') r[p] = el.value.trim();
+  else if (el.value === '') delete r[p];
+  else r[p] = +el.value;
+  canStore();
+});
+$('can-table').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-del]');
+  if (!b) return;
+  canRows.splice(+b.dataset.del, 1); canStore(); canDraw();
+});
+$('can-copy').onclick = () => {
+  const E = CAN.ecus[$('can-ecu').value];
+  if (canRows.length && !confirm('This replaces the list of your own that you made before. Go on?')) return;
+  canRows = E.rows.map(r => Object.assign({}, r));
+  // the copy keeps the ECU's bus speed, which its own list no longer says
+  if (canKey('can_kbit').value === 'auto') { canKey('can_kbit').value = String(E.kbit); canKey('can_kbit').dispatchEvent(new Event('input', { bubbles: true })); }
+  $('can-ecu').value = 'custom'; $('can-ecu').dispatchEvent(new Event('input', { bubbles: true }));
+  canStore(); canDraw();
+};
+$('can-add').onclick = () => {
+  const f = CAN.fields.find(x => !canRows.some(r => r.f === x.f));
+  if (!f || canRows.length >= CAN.max_rows) return;
+  canRows.push({ f: f.f, id: '', at: 0, type: 'u16be', mul: 1, add: 0 });
+  canStore(); canDraw();
+};
+function canSeen(can) {
+  const M = (can && can.messages) || [];
+  $('can-none').textContent = !can ? 'Save the CAN bus connection first, then the messages show here.' : M.length ? '' : 'None yet.';
+  if (!$('can-seen').open) return;
+  $('can-seen').querySelector('tbody').innerHTML = M.map(m => '<tr><td>' + esc(m.id) + '</td><td>' + esc(m.hz ?? '') + '</td><td>' + esc(m.data) + '</td><td>' + (m.used ? 'used' : '') + '</td></tr>').join('');
+}
 
 // ------------------------------------------------------------ the dashboard's gauges
 const gIn = () => document.querySelector('[data-key="dash_tiles"]');

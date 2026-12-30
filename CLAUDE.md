@@ -11,7 +11,7 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 
 | App (module) | On | Does |
 |---|---|---|
-| RallyDash Controller (`controller`) | a phone hidden on the cage | the ECU (Speeduino or OBD-II), GPS, motion sensors, logging, AWS IoT tracking, S3 log upload; serves the pages the other devices show |
+| RallyDash Controller (`controller`) | a phone hidden on the cage | the ECU (Speeduino, OBD-II or CAN bus), GPS, motion sensors, logging, AWS IoT tracking, S3 log upload; serves the pages the other devices show |
 | RallyDash Dash (`dash`) | the driver's tablet | the controller's dashboard, full screen (`display` module) |
 | RallyDash Trip (`trip`) | the co-driver's tablet | the trip meter (Terratrip-303-style tools, pacenotes), remote buttons |
 | RallyDash Camera (`camera`) | a phone with a USB webcam | streams (MediaMTX on Lightsail) and records locally, with the car's data drawn on |
@@ -58,7 +58,7 @@ gravel rallies). The AWS side is a separate repository, **rallydash-cloud**.
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.22.0 it ran **824 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.23.0 it ran **871 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. The owner's PC has no Linux in WSL (25 Dec 2026): the tests
@@ -92,7 +92,17 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
   a real power cut, and a real upload to S3;
 - 2.20.0 the stage log and the `mounted` column on a real drive, and how many motion readings a second the phone gives;
 - 2.21.0 the batteries shown on the dashboard and trip meter, from real tablets and a real camera phone;
-- 2.22.0 the controller's new screen: switching tracking off and on, and what it says as the phone loses signal or GPS.
+- 2.22.0 the controller's new screen: switching tracking off and on, and what it says as the phone loses signal or GPS;
+- 2.23.0 the CAN bus link: no real adapter or ECU has been tried (the owner has none); and the "are you sure?" boxes on the
+  controller's own pages (`MainActivity` had no `WebChromeClient`, so Android never showed them and answered no).
+
+## CAN bus (2.23.0)
+
+`CanLink` (the adapter), `CanMap` (which message holds which value, by ECU) and `SimCanTransport`. Rules:
+- It only listens. Never add anything that sends on a car's bus, and never open an adapter that can't be opened listening only.
+- A ready-made list goes in only from the ECU maker's own figures (say where from in the code), with a test worked out by
+  hand from them. Link isn't in: its Generic Dash layout couldn't be confirmed. The owner's own list covers the rest.
+- Engine data has the same names as a Speeduino's or an OBD-II car's, so gauges, logs and tracking need nothing new.
 
 ## Camera recordings (2.18.0, with rallydash-cloud 1.45.0)
 

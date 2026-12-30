@@ -32,7 +32,8 @@ and a laptop's browser. See *The admin PIN, and setting up* below.
   After a possible off (an impact, spin or very sudden stop, then 60 s without moving), the dashboard and trip
   meter show a large **WE'RE OK** button for 60 s; pressing it tells the tracker. To finish for the day, hold the
   dashboard → **End the run**, so the tracker knows the silence afterwards is deliberate.
-- **Engine link**: the HC-05 Bluetooth module, a USB serial adapter on an OTG cable, or an OBD-II Bluetooth adapter on other cars.
+- **Engine link**: the HC-05 Bluetooth module, a USB serial adapter on an OTG cable, an OBD-II Bluetooth adapter on other cars, or (experimental)
+  an ECU's CAN bus through a USB CAN adapter.
   The Speeduino settings stay the same (secondary serial, Generic Fixed List, 115200).
 
 GPS comes from the tablet's own receiver, or from an external one (USB or Bluetooth) for a steadier fix and
@@ -189,6 +190,19 @@ side) and choose Settings → Engine link → **OBD-II adapter (ELM327)**.
   5–10 readings a second; cars on older K-line protocols are slower.
 - Autel MaxiAP AP200: works only with Autel's own app, so it is unlikely to work here.
 - Test without a car: Engine link → **OBD-II simulator**.
+
+## CAN bus (other ECUs, experimental)
+
+For a car whose ECU sends its readings on a CAN bus. **Not yet tried with a real adapter and ECU**: check the readings against
+the ECU's own software first. RallyDash only listens: it never sends anything to the car.
+
+- **You need** a USB CAN adapter with "slcan" firmware (a CANable, or one that works like a Lawicel CANUSB) on an OTG cable,
+  wired to the ECU's CAN high and CAN low. An adapter with candleLight (gs_usb) firmware won't work until it's changed to slcan.
+- Settings → Engine link → **CAN bus**, then choose the ECU: **MaxxECU**, **Haltech** or **MegaSquirt**. The page says what to
+  turn on in the ECU's own software.
+- **Another ECU**: choose *Another ECU (my own list)* and fill in a row for each value from the maker's CAN table, or start
+  from a ready-made list and change it. *Messages on the bus now* shows what's arriving.
+- Test without a car: Engine link → **CAN bus simulator**.
 
 ## The settings page
 

@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.22.0";
+    public static final String VERSION = "2.23.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -109,11 +109,11 @@ public final class Engine {
             // the run ended by itself once parked: say so, so the silence is known to be deliberate
             if (why.startsWith("engine stopped and parked")) sessionEnd("parked");
         });
-        // an OBD-II car's readings go to AWS as readable fields (a Speeduino's go as the ecu bytes)
+        // an OBD-II or CAN car's readings go to AWS as readable fields (a Speeduino's go as the ecu bytes)
         tracker.setLive(() -> {
             // readable OBD-II fields, then the trip meter's stage (name, state, time so far, length, bogey)
             Map<String, String> m = null;
-            if (isObd(cfg)) {
+            if (!linkKind(cfg).equals("speeduino")) {
                 synchronized (st) {
                     if (st.ecu != null && Mono.now() - st.ecuT < Math.max(2, cfg.staleS)) m = Obd.forAws(st.ecu);
                 }
@@ -237,15 +237,19 @@ public final class Engine {
         ticker.start();
     }
 
-    static boolean isObd(Config c) {
-        return c.link.equals("obd") || c.link.equals("obd_sim");
+    /** Which kind of link the settings ask for: obd, can, or speeduino (which also does "off"). */
+    public static String linkKind(Config c) {
+        String s = c.source();
+        return s.equals("none") ? "speeduino" : s;
     }
 
-    /** A Speeduino link, or an OBD-II one, by the settings. */
+    /** A Speeduino link, an OBD-II one or a CAN bus one, by the settings. */
     private EngineLink makeLink(Config c) {
         EcuLink.Listener l = (e, raw, now) -> logger.add(e, raw, now, speedMph());
-        Transport.Factory f = x -> x.link.equals("obd_sim") ? new SimObdTransport() : pf.transports().make(x);
-        return isObd(c) ? new ObdLink(c, st, f, l) : new EcuLink(c, st, f, l);
+        Transport.Factory f = x -> x.link.equals("obd_sim") ? new SimObdTransport()
+                : x.link.equals("can_sim") ? new SimCanTransport(x, false) : pf.transports().make(x);
+        String k = linkKind(c);
+        return k.equals("obd") ? new ObdLink(c, st, f, l) : k.equals("can") ? new CanLink(c, st, f, l) : new EcuLink(c, st, f, l);
     }
 
     /** "running", "stopped" or "unknown": from fresh engine data (Speeduino or OBD-II rpm). */
@@ -1433,7 +1437,7 @@ public final class Engine {
         Map<String, Object> tr = trip.snapshot();
         return Json.obj("version", VERSION, "run_id", runId, "link", d.get("link"), "fresh", d.get("fresh"),
                 "rate_hz", d.get("rate_hz"), "counts", d.get("counts"), "age_s", d.get("age_s"), "ecu", d.get("ecu"),
-                "alarms", d.get("alarms"), "obd", link instanceof ObdLink ? ((ObdLink) link).info() : null, "gps", g, "motion", motion.status(), "upload", uploader.status(), "aws", tracker.status(), "log", logger.status(),
+                "alarms", d.get("alarms"), "obd", link instanceof ObdLink ? ((ObdLink) link).info() : null, "can", link instanceof CanLink ? ((CanLink) link).info() : null, "gps", g, "motion", motion.status(), "upload", uploader.status(), "aws", tracker.status(), "log", logger.status(),
                 "log_dir", logger.dir().getAbsolutePath(), "trip", Json.obj("total_m", tr.get("total_m"),
                         "inter", tr.get("inter"), "stage", tr.get("stage"), "units", tr.get("units")),
                 "network", Json.obj("up", pf.networkUp(), "ip", pf.localIp(), "dash_port", dashPort(), "trip_port", tripPort()),
@@ -1484,7 +1488,7 @@ public final class Engine {
     }
 
     // ------------------------------------------------------------------ settings changes
-    static final Set<String> LINK_KEYS = new HashSet<>(Arrays.asList("link", "bt_device", "usb_device", "obd_device", "baud", "mode", "poll_hz",
+    static final Set<String> LINK_KEYS = new HashSet<>(Arrays.asList("link", "bt_device", "usb_device", "obd_device", "can_device", "can_ecu", "can_kbit", "can_map", "baud", "mode", "poll_hz",
             "reply_timeout_ms", "expect_length", "stale_s", "request", "launch_byte", "squirts_per_cycle"));
 
     /** Applies a change from the settings page. Returns a message; IllegalArgumentException when refused. */
@@ -1508,8 +1512,8 @@ public final class Engine {
         st.theme = c.theme;
         boolean linkChanged = false;
         for (String k : m.keySet()) if (LINK_KEYS.contains(k)) linkChanged = true;
-        if (isObd(c) != isObd(old)) {
-            // a Speeduino link and an OBD-II one are different kinds: start the other kind afresh
+        if (!linkKind(c).equals(linkKind(old))) {
+            // a Speeduino, an OBD-II and a CAN link are different kinds: start the other kind afresh
             link.shutdown();
             synchronized (st) { st.ecu = null; st.raw = null; st.ecuT = -1; st.rateHz = 0; }
             link = makeLink(c);
@@ -1653,6 +1657,7 @@ public final class Engine {
                     answer(req, res, Log.since(after));
                     return;
                 }
+                case "/api/can": res.json(200, CanMap.describe()); return;
                 case "/api/devices":
                     res.json(200, Json.obj("bluetooth", pf.btDevices(), "usb", pf.usbDevices(),
                             "ble", "1".equals(req.param("ble")) ? pf.bleScan(5000) : null));
