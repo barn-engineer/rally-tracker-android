@@ -100,7 +100,7 @@ public final class Manage {
         q.secure = true;
         q.who = "local";
         q.admin = Boolean.TRUE.equals(m.get("admin"));      // said by the account service, never by the page
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Capped out = new Capped();
         Http.Response r = new Http.Response(out);
         lastMs = nowMs;
         count++;
@@ -108,12 +108,32 @@ public final class Manage {
         try {
             if (trip) pages.trip(q, r); else pages.dash(q, r);
         } catch (IOException | RuntimeException e) {
+            if (out.full) return tooBig(id);
             return reply(id, 500, "text/plain", ("The controller couldn't do that: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
         }
+        if (out.full) return tooBig(id);
         if (!r.sent) return reply(id, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
-        byte[] raw = out.toByteArray();
-        if (raw.length > MAX_BYTES) return reply(id, 413, "text/plain", "Too big to send to the website: open it on the controller".getBytes(StandardCharsets.UTF_8));
-        return parse(id, raw);
+        return parse(id, out.kept.toByteArray());
+    }
+
+    private static List<byte[]> tooBig(String id) {
+        return reply(id, 413, "text/plain", "Too big to send to the website: open it on the controller".getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Stops an answer as soon as it's too big (2.27.0): a long log used to be read into the phone's memory first. */
+    private static final class Capped extends java.io.OutputStream {
+        final ByteArrayOutputStream kept = new ByteArrayOutputStream();
+        boolean full;
+
+        @Override public void write(int b) throws IOException { write(new byte[]{(byte) b}, 0, 1); }
+
+        @Override public void write(byte[] b, int off, int n) throws IOException {
+            if (full || kept.size() + n > MAX_BYTES) {
+                full = true;
+                throw new IOException("too big");
+            }
+            kept.write(b, off, n);
+        }
     }
 
     /** The raw HTTP answer (status line, headers, body), as the account site wants it. */

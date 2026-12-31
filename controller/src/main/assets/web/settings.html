@@ -104,7 +104,7 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
 <div class="wrap">
 <header>
   <h1>RallyDash</h1><span class="pill" id="rolepill" hidden></span><span class="muted" id="ver"></span>
-  <nav><a href="/dashboard">Dashboard</a><a id="triplink" href="#">Trip meter</a><a href="/logs">Logs</a><a href="/design">Dash design</a><a href="/setup">Set up / restore</a></nav>
+  <nav><a href="/dashboard">Dashboard</a><a id="triplink" href="#">Trip meter</a><a href="/logs">Runs</a><a href="/design">Dash design</a><a href="/setup">Set up / restore</a></nav>
 </header>
 <p id="stale" role="status" hidden style="border:2px solid var(--bad);padding:8px 12px;margin:10px 0"></p>
 
@@ -215,7 +215,7 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
   <article class="card" id="c-log">
     <div class="head"><h2>Logging <span class="pill" id="p-log">-</span></h2></div>
     <p class="note" id="n-log"></p><dl id="d-log"></dl>
-    <div class="actions"><a href="/logs" style="align-self:center">Download logs</a><button type="button" id="endrun">End run</button><button type="button" class="edit">Settings</button></div>
+    <div class="actions"><a href="/logs" style="align-self:center">See and download runs</a><button type="button" id="endrun">End run</button><button type="button" class="edit">Settings</button></div>
     <form class="panel" hidden>
       <div class="grid">
         <label>Log <select data-key="log"><option value="running">While the engine runs or the car moves</option><option value="always">Whenever data arrives</option><option value="off">Off</option></select></label>

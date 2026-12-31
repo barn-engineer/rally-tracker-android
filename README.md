@@ -396,7 +396,8 @@ The engine simulator alone: set the connection to *Simulator*. The made-up engin
   Give the tablet a fixed address (DHCP reservation) in the router so it never changes. Then add the page to the phone's home screen.
 - **Settings from another device:** `http://<tablet address>:8080/settings`. Changing settings from another device needs the admin PIN.
   With no PIN set, settings can only be changed on the tablet itself.
-- **Logs:** `http://<tablet address>:8080/logs` to download. They are also on the tablet in
+- **Runs:** `http://<tablet address>:8080/logs`, in a laptop's browser, shows each run on a map with graphs, and downloads it as one zip.
+  *Save this page to use at home* gives you a copy of the page that opens those zips without the car. The files are also on the tablet in
   `Android/data/uk.co.rallytracker.dash/files/logs` (reachable from a PC over USB).
 - **Client ID:** the tablet connects to AWS as `rally_tracker-tablet`, so it doesn't clash with the Pi or the ESP32.
   If AWS shows *connecting* and never *connected*, the thing's IoT policy may only allow certain client IDs.

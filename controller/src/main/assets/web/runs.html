@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RallyDash runs</title>
+<!-- The Runs page (2.27.0): everything is in this one file, so a copy of it opens downloaded runs on a computer, without the car. -->
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; }
+:root { --bg: #C3CBB8; --surface: #CDD4C3; --panel: #D7DDCE; --ink: #161C14; --muted: #4A5545; --rule: #9AA390; --bad: #A3201A;
+  --line: #1757AC; --grid: #B6BEA9; color-scheme: light; }
+:root[data-theme="night"] { --bg: #000; --surface: #0D0904; --panel: #171008; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909; --bad: #FF5A4E;
+  --line: #338CED; --grid: #2A1E08; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 500 18px/1.35 "Barlow Condensed", "Arial Narrow", sans-serif; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: 14px 16px 40px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; padding-bottom: 10px; border-bottom: 2px solid var(--rule); margin-bottom: 14px; }
+h1 { font-size: 28px; font-weight: 600; margin: 0; }
+h2 { font-size: 20px; font-weight: 600; margin: 0; }
+header nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+a { color: var(--ink); font-weight: 600; }
+.muted, .note { color: var(--muted); }
+.note { margin: 0 0 10px; } .note:empty { display: none; }
+.bad { color: var(--bad); font-weight: 600; }
+button, select, .btn { font: inherit; color: var(--ink); background: var(--surface); border: 2px solid var(--rule); padding: 6px 14px; min-height: 44px; cursor: pointer; }
+.btn { display: inline-flex; align-items: center; text-decoration: none; font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+label.pick { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); }
+input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--ink); }
+/* the list */
+.run { background: var(--surface); border-left: 3px solid var(--rule); padding: 10px 14px; margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.run .when { font-size: 22px; font-weight: 600; } .run .acts { margin-left: auto; display: flex; flex-wrap: wrap; gap: 10px; }
+.run details { flex-basis: 100%; } .run summary { cursor: pointer; color: var(--muted); min-height: 32px; }
+.run details a { margin-right: 18px; display: inline-block; min-height: 36px; }
+/* one run */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tile { background: var(--surface); padding: 8px 12px; } .tile b { display: block; font-size: 28px; font-weight: 600; line-height: 1.15; } .tile span { color: var(--muted); font-size: 16px; }
+.cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; align-items: start; }
+.left { position: sticky; top: 8px; }
+.card { background: var(--surface); padding: 10px 12px; margin-bottom: 12px; min-width: 0; }
+.stack { position: relative; } .stack canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#map { height: min(52vh, 520px); touch-action: none; cursor: crosshair; overflow: hidden; }
+#tiles { opacity: .75; } :root[data-theme="night"] #tiles { filter: invert(1) grayscale(1); opacity: .5; }
+.zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; } .zoom button { width: 44px; padding: 0; }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 16px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; } .legend i { width: 140px; height: 8px; }
+.legend .osm { margin-left: auto; }
+#grip { height: 300px; max-width: 420px; margin: 0 auto; }
+.chart { margin-bottom: 10px; } .chart .cap { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; }
+.chart .cap b { font-size: 20px; font-weight: 600; margin-left: auto; font-variant-numeric: tabular-nums; } .chart .cap span { color: var(--muted); font-size: 16px; }
+.plot { height: 118px; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.plot .cur, .plot .sel { position: absolute; top: 0; bottom: 20px; pointer-events: none; display: none; }
+.plot .cur { width: 1px; background: var(--ink); } .plot .sel { background: var(--ink); opacity: .22; }
+#charts:focus-visible { outline-offset: 4px; }
+#drop { position: fixed; inset: 0; background: var(--bg); opacity: .92; display: flex; align-items: center; justify-content: center; font-size: 30px; z-index: 9; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .left { position: static; } #map { height: 44vh; } header nav { margin-left: 0; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1 id="title">Runs</h1><nav id="nav" hidden><a href="/dashboard">Dashboard</a><a href="/settings">Settings</a></nav></header>
+
+<section id="list">
+  <p class="note" id="lnote"></p>
+  <div class="row" id="tools">
+    <label class="btn" id="openlab" tabindex="0" role="button">Open downloaded files<input type="file" id="files" multiple accept=".zip,.csv" hidden></label>
+    <a class="btn" id="save" href="/logs/viewer" download="rallydash-viewer.html">Save this page to use at home</a>
+  </div>
+  <p class="bad" id="lbad" role="alert"></p>
+  <div id="runs"></div>
+</section>
+
+<section id="view" hidden>
+  <div class="row">
+    <button type="button" id="back">All runs</button>
+    <a class="btn" id="zip" hidden>Download run</a>
+    <label class="pick" id="stagepick" hidden>Show <select id="stage"></select></label>
+    <button type="button" id="whole">Whole run</button><button type="button" id="out">Zoom out</button>
+    <button type="button" id="prev" aria-label="Earlier">◀</button><button type="button" id="next" aria-label="Later">▶</button>
+    <span class="muted" id="range"></span>
+  </div>
+  <p class="note" id="busy" role="status"></p>
+  <p class="bad" id="vbad" role="alert"></p>
+  <p class="note" id="vnote"></p>
+  <div class="tiles" id="tilesum"></div>
+  <div class="cols">
+    <div class="left">
+      <div class="card" id="mapcard">
+        <div class="row"><label class="pick">Colour the route by <select id="by"><option value="speed">speed</option><option value="long">braking and accelerating</option><option value="lat">cornering</option></select></label>
+          <label class="pick" id="streetlab"><input type="checkbox" id="street" checked> Street map</label></div>
+        <div class="stack" id="map"><canvas id="tiles"></canvas><canvas id="route"></canvas><canvas id="spot"></canvas>
+          <div class="zoom"><button type="button" id="zin" aria-label="Zoom the map in">+</button><button type="button" id="zout" aria-label="Zoom the map out">−</button><button type="button" id="zfit" aria-label="Fit the route on the map">⤢</button></div></div>
+        <div class="legend"><span id="lo"></span><i id="ramp"></i><span id="hi"></span><span class="osm" id="osm"></span></div>
+      </div>
+      <div class="card" id="gripcard"><h2>Grip used</h2><p class="note">Each dot is a moment: up is accelerating, down is braking, and the sides are bends. The further out, the harder the tyres worked.</p>
+        <div class="stack" id="grip"><canvas id="gg"></canvas><canvas id="ggspot"></canvas></div></div>
+    </div>
+    <div class="card"><p class="note" id="hint">Drag across a graph to zoom in. Point at a graph or the map to see that moment on both. On a keyboard: the arrow keys move along, + and − zoom.</p>
+      <div id="charts" tabindex="0" role="group" aria-label="Graphs. The arrow keys move along, plus and minus zoom"></div><p class="muted" id="now" aria-live="polite"></p></div>
+  </div>
+</section>
+</div>
+<div id="drop" hidden>Drop the run's zip here</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+// where this page is: on the controller, on the RallyDash website (through the internet, so too slow for a run), on the
+// controller's own screen (which can't save files), or a copy saved on a computer
+const SAVED = location.protocol === 'file:', WEBSITE = location.protocol === 'about:', PHONE = location.hostname === '127.0.0.1';
+const NAME = /^(pidash|gps|motion|stage)-(\d{8}-\d{6}).*\.csv$/;
+const when = run => new Date(+run.slice(0, 4), run.slice(4, 6) - 1, +run.slice(6, 8), +run.slice(9, 11), +run.slice(11, 13), +run.slice(13, 15))
+  .toLocaleString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+const clock = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(Math.floor(s % 60)).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
+const size = b => b >= 104858 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' kB';
+
+// ------------------------------------------------------------------ reading the files
+/**
+ * A log's wanted columns as arrays of numbers (an empty cell is NaN). Works through the bytes as they arrive, making no text:
+ * an hour of motion is about 50 MB. A last line without its end is still being written, and is left out.
+ */
+async function numbers(stream, want, bytes, progress) {
+  const wide = {t_ms: 1, lat: 1, long: 1}, c = {};
+  let cap = Math.max(1000, Math.ceil((bytes || 1e6) / 60)), n = 0, map = null, head = '', col = 0, cur = 0, got = 0, told = 0;
+  let neg = false, any = false, frac = 0, v = 0, odd = false;
+  let row, arrays;
+  const grow = () => { cap *= 2; want.forEach((k, i) => { if (c[k]) { const b = new c[k].constructor(cap); b.set(c[k]); c[k] = b; arrays[i] = b; } }); };
+  const r = stream.getReader();
+  for (;;) {
+    const {done, value} = await r.read();
+    if (done) break;
+    for (let i = 0; i < value.length; i++) {
+      const b = value[i];
+      if (!map) {
+        if (b !== 10) { head += String.fromCharCode(b); if (head.length > 5000) throw new Error('not one of RallyDash\'s files'); continue; }
+        const names = head.trim().split(',');
+        if (!names.includes('t_ms')) throw new Error('not one of RallyDash\'s files');
+        map = names.map(k => want.indexOf(k));
+        arrays = want.map(k => names.includes(k) ? (c[k] = wide[k] ? new Float64Array(cap) : new Float32Array(cap)) : null);
+        row = new Float64Array(want.length).fill(NaN);
+        cur = map[0];
+        continue;
+      }
+      if (b === 44 || b === 10) {
+        if (cur >= 0) row[cur] = any && !odd ? (neg ? -v : v) / (frac || 1) : NaN;
+        neg = any = odd = false; frac = v = 0; col++;
+        if (b === 10) {
+          if (row[0] > 0) { if (n === cap) grow(); for (let k = 0; k < arrays.length; k++) if (arrays[k]) arrays[k][n] = row[k]; n++; }
+          row.fill(NaN); col = 0;
+        }
+        cur = col < map.length ? map[col] : -1;
+      } else if (cur >= 0) {
+        if (b >= 48 && b <= 57) { v = v * 10 + b - 48; any = true; if (frac) frac *= 10; }
+        else if (b === 46) frac = 1; else if (b === 45 && !any) neg = true; else if (b !== 13) odd = true;
+      }
+    }
+    got += value.length;
+    if (progress && got - told > 5e5) { told = got; progress(got); }
+  }
+  if (!map) return null;
+  for (const k in c) c[k] = c[k].subarray(0, n);
+  c.n = n;
+  // the phone's clock can be put right during a run: back into order, as everything below looks times up
+  let ordered = true;
+  for (let i = 1; i < n && ordered; i++) ordered = c.t_ms[i] >= c.t_ms[i - 1];
+  if (!ordered) {
+    const o = Uint32Array.from({length: n}, (_, i) => i).sort((a, b) => c.t_ms[a] - c.t_ms[b] || a - b);
+    for (const k in c) if (k !== 'n') c[k] = c[k].constructor.from(o, i => c[k][i]);
+  }
+  return n ? c : null;
+}
+async function stagesOf(stream) {
+  const out = [], lines = (await new Response(stream).text()).split(/\r?\n/), names = lines[0].split(',');
+  const at = k => names.indexOf(k);
+  // a stage's name can have a comma in it: then it's in quotes
+  const cells = l => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map(x => x.replace(/,$/, '').replace(/^"([^]*)"$/, '$1').replace(/""/g, '"'));
+  let on = null;
+  for (const l of lines.slice(1)) {
+    const f = cells(l), t = +f[at('t_ms')], e = f[at('event')];
+    if (!(t > 0) || f.length < names.length) continue;
+    if (e === 'start') on = {name: f[at('stage_name')] || 'Stage', from: t, to: null};
+    else if (on && (e === 'finish' || e === 'cleared')) { on.to = t; if (e === 'cleared') on.name += ' (stopped)'; out.push(on); on = null; }
+  }
+  if (on) out.push(on);
+  return out;
+}
+/** What's in a zip: name -> how to read it. From the list at its end, as sizes aren't known when it's packed. */
+async function unzip(file) {
+  const tail = new DataView(await file.slice(Math.max(0, file.size - 66000)).arrayBuffer()), out = {};
+  let e = tail.byteLength - 22;
+  while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error(file.name + ' isn\'t complete, or isn\'t a zip file. Download it again');
+  const d = new DataView(await file.slice(tail.getUint32(e + 16, true), tail.getUint32(e + 16, true) + tail.getUint32(e + 12, true)).arrayBuffer());
+  for (let p = 0; p + 46 <= d.byteLength && d.getUint32(p, true) === 0x02014b50;) {
+    const how = d.getUint16(p + 10, true), packed = d.getUint32(p + 20, true), full = d.getUint32(p + 24, true), nl = d.getUint16(p + 28, true), at = d.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(d.buffer, p + 46, nl)).split('/').pop();
+    out[name] = {bytes: full, open: async () => {
+      const h = new DataView(await file.slice(at, at + 30).arrayBuffer()), from = at + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+      const s = file.slice(from, from + packed).stream();
+      if (how === 0) return s;
+      if (!window.DecompressionStream) throw new Error('This browser is too old to open a zip. Unzip it first, then open the files in it');
+      return s.pipeThrough(new DecompressionStream('deflate-raw'));
+    }};
+    p += 46 + nl + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ the sums
+/** The first place in t (in order) at or after x. */
+const at = (t, x) => { let a = 0, b = t.length; while (a < b) { const m = (a + b) >> 1; if (t[m] < x) a = m + 1; else b = m; } return a; };
+const near = (t, x) => { const i = at(t, x); return i > 0 && (i >= t.length || x - t[i - 1] < t[i] - x) ? i - 1 : i; };
+/** Averaged over half a second: a car's own braking and cornering, without the engine's shake and the road's bumps. */
+function smooth(t, v, half) {
+  const out = new Float32Array(v.length);
+  let a = 0, b = 0, sum = 0, n = 0;
+  for (let i = 0; i < v.length; i++) {
+    while (b < v.length && t[b] <= t[i] + half) { if (v[b] === v[b]) { sum += v[b]; n++; } b++; }
+    while (t[a] < t[i] - half) { if (v[a] === v[a]) { sum -= v[a]; n--; } a++; }
+    out[i] = v[i] === v[i] && n ? sum / n : NaN;
+  }
+  return out;
+}
+function metres(la1, lo1, la2, lo2) {
+  const k = Math.PI / 180, x = (lo2 - lo1) * k * Math.cos((la1 + la2) / 2 * k), y = (la2 - la1) * k;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+let R = null;       // the run being looked at: {name, t0, t1, gps, series, stages}
+/** Works out what is drawn from the files read so far. All times become seconds from the start of the run. */
+function build(name, d) {
+  const r = {name, series: {}, stages: d.stage || [], out: 0, blank: false};
+  // stage marks can be from before the run, so they don't set its start
+  const all = [d.gps, d.motion, d.engine].filter(Boolean);
+  if (!all.length) return null;
+  const t0 = Math.min(...all.map(x => x.t_ms[0]));
+  r.t1 = (Math.max(...all.map(x => x.t_ms[x.n - 1])) - t0) / 1000;
+  const secs = x => x.t || (x.t = Float64Array.from(x.t_ms, v => (v - t0) / 1000));
+  all.forEach(x => { if (x.t && x.zero !== t0) x.t = null; x.zero = t0; });
+  if (d.gps) {
+    const g = d.gps, keep = [];
+    for (let i = 0; i < g.n; i++) if ((!g.used || g.used[i] !== 0) && g.lat[i] === g.lat[i] && g.long[i] === g.long[i]) keep.push(i);
+    if (keep.length) {
+      const pick = a => a.constructor.from(keep, i => a[i]), t = pick(secs(g)), lat = pick(g.lat), lon = pick(g.long), speed = pick(g.speed_mph), dist = new Float64Array(keep.length);
+      for (let i = 1; i < t.length; i++) dist[i] = dist[i - 1] + (speed[i] < 1.5 && speed[i - 1] < 1.5 ? 0 : metres(lat[i - 1], lon[i - 1], lat[i], lon[i]));   // standing still, GPS wanders
+      r.gps = {t, lat, lon, dist};
+      r.series.speed = {t, v: speed};
+    }
+  }
+  if (d.engine) {
+    const e = d.engine, t = secs(e), has = v => v && v.some(x => x > 0);
+    if (!r.series.speed && has(e.speed)) r.series.speed = {t, v: e.speed};
+    if (has(e.rpm)) r.series.rpm = {t, v: e.rpm};
+    if (has(e.tps_pct)) r.series.tps = {t, v: e.tps_pct};
+  }
+  if (d.motion) {
+    const m = d.motion, t = secs(m);
+    if (!m.done) {
+      for (let i = 0; i < m.n; i++) if (m.mounted && m.mounted[i] === 0) {
+        m.long_g[i] = m.lat_g[i] = m.vert_g[i] = m.yaw_dps[i] = NaN;
+        if (i && t[i] - t[i - 1] < 1) m.gone = (m.gone || 0) + t[i] - t[i - 1];
+      }
+      m.done = {long: smooth(t, m.long_g, .25), lat: smooth(t, m.lat_g, .25), yaw: smooth(t, m.yaw_dps, .25)};
+      m.any = m.done.long.some(x => x === x);
+    }
+    r.out = m.gone || 0;
+    r.blank = !m.any;
+    if (m.any) {
+      r.series.long = {t, v: m.done.long}; r.series.lat = {t, v: m.done.lat};
+      r.series.vert = {t, v: m.vert_g}; r.series.yaw = {t, v: m.done.yaw};
+    }
+  }
+  r.stages = r.stages.map(s => ({name: s.name, from: Math.max(0, (s.from - t0) / 1000), to: Math.min(r.t1, s.to == null ? r.t1 : (s.to - t0) / 1000)})).filter(s => s.to > s.from);
+  return r;
+}
+/** The value at a time; null if there's none within gap seconds. */
+function value(s, t, gap) { if (!s || !s.t.length) return null; const i = near(s.t, t); return Math.abs(s.t[i] - t) > (gap || 2) || s.v[i] !== s.v[i] ? null : s.v[i]; }
+function extremes(s, a, b) {
+  let lo = Infinity, hi = -Infinity;
+  if (s) for (let i = at(s.t, a), e = at(s.t, b + 1e-9); i < e; i++) { const v = s.v[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  return hi === -Infinity ? null : {lo, hi};
+}
+function place(t) {
+  const g = R && R.gps;
+  if (!g) return null;
+  const i = at(g.t, t);
+  if (i === 0 || i >= g.t.length) return Math.abs(g.t[i ? i - 1 : 0] - t) < 3 ? {lat: g.lat[i ? i - 1 : 0], lon: g.lon[i ? i - 1 : 0]} : null;
+  const f = (t - g.t[i - 1]) / (g.t[i] - g.t[i - 1] || 1);
+  return {lat: g.lat[i - 1] + f * (g.lat[i] - g.lat[i - 1]), lon: g.lon[i - 1] + f * (g.lon[i] - g.lon[i - 1])};
+}
+
+// ------------------------------------------------------------------ what is shown
+let A = 0, B = 1, CUR = null;       // from, to and the moment pointed at, in seconds
+const g2 = v => Math.abs(v).toFixed(2) + ' g';
+const CHARTS = [
+  {k: 'speed', name: 'Speed', about: 'mph', say: v => v.toFixed(0) + ' mph', min: 0, span: 20, end: x => 'top ' + x.hi.toFixed(0) + ' mph'},
+  {k: 'long', name: 'Accelerating and braking', about: 'g, up is accelerating', say: v => (v < -.02 ? 'braking ' : v > .02 ? 'accelerating ' : '') + g2(v), zero: true, span: .4},
+  {k: 'lat', name: 'Cornering', about: 'g, up is a left-hand bend', say: v => (v > .02 ? 'left ' : v < -.02 ? 'right ' : '') + g2(v), zero: true, span: .4},
+  {k: 'vert', name: 'Bumps', about: 'g, 1 on a smooth road', say: v => v.toFixed(2) + ' g', span: 1, end: x => 'biggest ' + x.hi.toFixed(1) + ' g'},
+  {k: 'yaw', name: 'Turning', about: 'degrees a second, up is to the left', say: v => (v > .5 ? 'left ' : v < -.5 ? 'right ' : '') + Math.abs(v).toFixed(0) + '°/s', zero: true, span: 20},
+  {k: 'rpm', name: 'Engine', about: 'rpm', say: v => v.toFixed(0) + ' rpm', min: 0, span: 1000, end: x => 'top ' + x.hi.toFixed(0) + ' rpm'},
+  {k: 'tps', name: 'Throttle', about: '%', say: v => v.toFixed(0) + '%', min: 0, span: 100}
+];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const LEFT = 42, FOOT = 20;
+function canvas(c) {
+  const w = c.clientWidth, h = c.clientHeight, k = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  const x = c.getContext('2d');
+  x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, w, h); x.font = '15px "Barlow Condensed", "Arial Narrow", sans-serif';
+  return {x, w, h};
+}
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), s = [1, 2, 5, 10].map(k => k * p).find(k => k >= raw), out = [];
+  for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + s * 1e-6; v += s) out.push(Math.abs(v) < s / 1e6 ? 0 : v);
+  return {list: out, dp: Math.max(0, -Math.floor(Math.log10(s) + 1e-9))};
+}
+const timeTicks = (a, b, n) => { const s = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].find(k => (b - a) / k <= n) || 14400, out = []; for (let v = Math.ceil(a / s) * s; v <= b; v += s) out.push(v); return out; };
+
+function makeCharts() {
+  $('charts').textContent = '';
+  CHARTS.forEach(c => {
+    c.box = null;
+    if (!R.series[c.k]) return;
+    const d = el('div', null, 'chart'), cap = el('div', null, 'cap');
+    c.read = el('b');
+    cap.append(el('h2', c.name), el('span', c.about), c.read);
+    c.box = el('div', null, 'plot stack'); c.can = el('canvas'); c.cur = el('div', null, 'cur'); c.sel = el('div', null, 'sel');
+    c.box.append(c.can, c.sel, c.cur);
+    d.append(cap, c.box); $('charts').append(d);
+    drag(c.box);
+  });
+}
+function drawChart(c) {
+  const {x, w, h} = canvas(c.can), s = R.series[c.k], W = w - LEFT, H = h - FOOT, e = extremes(s, A, B);
+  if (W < 20) return;
+  let lo = e ? e.lo : 0, hi = e ? e.hi : 1;
+  if (c.min != null) lo = Math.min(c.min, lo);
+  if (c.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (hi - lo < c.span) { if (c.min != null) hi = lo + c.span; else { const m = (hi + lo) / 2; lo = m - c.span / 2; hi = m + c.span / 2; } }
+  const pad = (hi - lo) * .06; hi += pad; if (c.min == null || lo < c.min) lo -= pad;
+  const X = t => LEFT + (t - A) / (B - A) * W, Y = v => H - (v - lo) / (hi - lo) * (H - 6);
+  x.lineWidth = 1; x.fillStyle = css('--muted'); x.strokeStyle = css('--grid');
+  const ty = ticks(lo, hi, 4);
+  x.textAlign = 'right'; x.textBaseline = 'middle';
+  ty.list.forEach(v => { const y = Math.round(Y(v)) + .5; x.beginPath(); x.moveTo(LEFT, y); x.lineTo(w, y); x.stroke(); x.fillText(v.toFixed(ty.dp), LEFT - 6, Math.min(H - 6, Math.max(8, y))); });
+  x.textBaseline = 'bottom';
+  timeTicks(A, B, Math.max(2, W / 80)).forEach(v => { const p = X(v), t = clock(v), half = x.measureText(t).width / 2; x.textAlign = 'center'; x.fillText(t, Math.min(w - half, Math.max(LEFT + half, p)), h); });
+  if (c.zero) { x.strokeStyle = css('--muted'); x.beginPath(); x.moveTo(LEFT, Math.round(Y(0)) + .5); x.lineTo(w, Math.round(Y(0)) + .5); x.stroke(); }
+  // the line. Where there are many readings to a dot of the screen, from the lowest to the highest, so that no peak is lost
+  x.save(); x.beginPath(); x.rect(LEFT, 0, W, H); x.clip();
+  x.strokeStyle = css('--line'); x.lineWidth = 2; x.lineJoin = 'round'; x.beginPath();
+  const a = Math.max(0, at(s.t, A) - 1), b = Math.min(s.t.length, at(s.t, B) + 1), many = b - a > W * 3;
+  let pen = false, last = -1e9, px = null, mn, mx, first, end;
+  const flush = () => { if (px == null) return; if (pen) x.lineTo(px, Y(first)); else x.moveTo(px, Y(first)); x.lineTo(px, Y(mn)); x.lineTo(px, Y(mx)); x.lineTo(px, Y(end)); pen = true; px = null; };
+  for (let i = a; i < b; i++) {
+    const v = s.v[i], t = s.t[i];
+    if (v !== v || t - last > 5) { flush(); pen = false; }      // nothing for a while: a gap, not a line across it
+    if (v !== v) continue;
+    last = t;
+    if (!many) { if (pen) x.lineTo(X(t), Y(v)); else { x.moveTo(X(t), Y(v)); x.lineTo(X(t) + .1, Y(v)); } pen = true; continue; }
+    const p = Math.round(X(t));
+    if (p !== px) { flush(); px = p; mn = mx = first = v; }
+    if (v < mn) mn = v; if (v > mx) mx = v; end = v;
+  }
+  flush(); x.stroke(); x.restore();
+  c.ext = e;
+}
+// ---- colours of the route: one colour from dark to light for speed; two, through grey, for a value with two directions
+const hex = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+const mix = (a, b, f) => { const p = hex(a), q = hex(b); return 'rgb(' + p.map((v, i) => Math.round(v + (q[i] - v) * f)).join(',') + ')'; };
+const along = (stops, f) => { const n = stops.length - 1, i = Math.min(n - 1, Math.floor(f * n)); return mix(stops[i], stops[i + 1], f * n - i); };
+const BINS = 11;
+function scale() {
+  const night = document.documentElement.dataset.theme === 'night', k = $('by').value;
+  if (k === 'speed') {
+    const e = extremes(R.series.speed, A, B) || {hi: 60}, top = Math.max(10, Math.ceil(e.hi / 10) * 10);
+    return {s: R.series.speed, stops: night ? ['#1757ac', '#338ced', '#cce3fd'] : ['#6aabf1', '#2370cd', '#0c2f61'], f: v => v / top, lo: '0', hi: top + ' mph'};
+  }
+  const s = R.series[k], e = extremes(s, A, B) || {lo: 0, hi: 0}, m = Math.max(.2, Math.ceil(Math.max(-e.lo, e.hi) * 10) / 10);
+  const stops = night ? ['#eb4a4b', '#7a7a7a', '#4a9df5'] : ['#b3201f', '#8a8a8a', '#1757ac'];
+  return k === 'long' ? {s, stops, f: v => (v / m + 1) / 2, lo: 'Braking ' + m.toFixed(1) + ' g', hi: 'Accelerating ' + m.toFixed(1) + ' g'}
+    : {s, stops, f: v => (v / m + 1) / 2, lo: 'Right ' + m.toFixed(1) + ' g', hi: 'Left ' + m.toFixed(1) + ' g'};
+}
+// ------------------------------------------------------------------ the map
+const world = (lat, lon) => { const s = Math.sin(lat * Math.PI / 180); return [(lon + 180) / 360, .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; };
+const M = {x: .5, y: .5, z: 14};        // the middle (0 to 1 across the world), and the zoom
+const mapSize = () => 256 * Math.pow(2, M.z);
+const onMap = (p, w, h) => { const k = mapSize(); return [(p[0] - M.x) * k + w / 2, (p[1] - M.y) * k + h / 2]; };
+function fit() {
+  if (!R || !R.gps) return;
+  const g = R.gps, box = $('map');
+  let a = at(g.t, A), b = at(g.t, B);
+  if (b - a < 2) { a = 0; b = g.t.length; }
+  let x0 = 2, x1 = -1, y0 = 2, y1 = -1;
+  for (let i = a; i < b; i++) { const [x, y] = g.xy[i]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  M.x = (x0 + x1) / 2; M.y = (y0 + y1) / 2;
+  M.z = Math.max(3, Math.min(18, Math.log2(Math.min((box.clientWidth - 120) / 256 / Math.max(1e-9, x1 - x0), (box.clientHeight - 50) / 256 / Math.max(1e-9, y1 - y0)))));
+}
+const tiles = new Map();
+let later = 0;
+function tile(z, x, y) {
+  const k = z + '/' + x + '/' + y, t = tiles.get(k);
+  if (t && !(t.bad && Date.now() - t.bad > 30000)) return t;
+  if (tiles.size > 400) tiles.clear();
+  const i = new Image();
+  tiles.set(k, i);
+  i.onload = () => { i.ok = true; if (!later) later = setTimeout(() => { later = 0; drawTiles(); }, 60); };
+  i.onerror = () => { i.bad = Date.now(); };          // no internet here: just the route
+  i.src = 'https://tile.openstreetmap.org/' + k + '.png';
+  return i;
+}
+// OpenStreetMap asks to be told which site a map is for, which a page saved on a computer can't do
+const street = () => $('street').checked && !SAVED;
+function drawTiles() {
+  if (!R || !R.gps) return;
+  const {x, w, h} = canvas($('tiles'));
+  if (!street()) return;
+  const z = Math.max(2, Math.min(19, Math.round(M.z))), n = Math.pow(2, z), s = mapSize() / n, ox = M.x * n - w / 2 / s, oy = M.y * n - h / 2 / s;
+  for (let i = Math.floor(ox); i < ox + w / s; i++) for (let j = Math.max(0, Math.floor(oy)); j < Math.min(n, oy + h / s); j++) {
+    const t = tile(z, (i % n + n) % n, j);
+    if (t.ok) x.drawImage(t, (i - ox) * s, (j - oy) * s, s + .5, s + .5);
+  }
+}
+function drawRoute() {
+  if (!R.gps) return;
+  const {x, w, h} = canvas($('route')), g = R.gps, c = scale(), cols = [];
+  for (let i = 0; i < BINS; i++) cols.push(along(c.stops, i / (BINS - 1)));
+  $('lo').textContent = c.lo; $('hi').textContent = c.hi; $('ramp').style.background = 'linear-gradient(90deg,' + c.stops.join(',') + ')';
+  const groups = new Map(), faint = new Path2D(), under = new Path2D();
+  let p = null, pt = null;
+  for (let i = 0; i < g.t.length; i++) {
+    const q = onMap(g.xy[i], w, h), t = g.t[i], inside = t >= A && t <= B;
+    if (p && t - pt < 30 && i < g.t.length - 1 && Math.hypot(q[0] - p[0], q[1] - p[1]) < 1.5 && inside) continue;        // too close to see
+    if (p && t - pt < 30 && !(Math.max(p[0], q[0]) < -20 || Math.min(p[0], q[0]) > w + 20 || Math.max(p[1], q[1]) < -20 || Math.min(p[1], q[1]) > h + 20)) {
+      let path = faint;
+      if (inside) {
+        const v = value(c.s, t), bin = v == null ? -1 : Math.round(Math.max(0, Math.min(1, c.f(v))) * (BINS - 1));
+        if (!groups.has(bin)) groups.set(bin, new Path2D());
+        path = groups.get(bin);
+        under.moveTo(p[0], p[1]); under.lineTo(q[0], q[1]);
+      }
+      path.moveTo(p[0], p[1]); path.lineTo(q[0], q[1]);
+    }
+    p = q; pt = t;
+  }
+  x.lineCap = 'round';
+  x.strokeStyle = css('--muted'); x.globalAlpha = .6; x.lineWidth = 2; x.stroke(faint); x.globalAlpha = 1;
+  x.strokeStyle = css('--surface'); x.lineWidth = 8; x.stroke(under);        // an edge, so that it stands out from the roads on the map
+  x.lineWidth = 4;
+  groups.forEach((path, bin) => { x.strokeStyle = bin < 0 ? css('--muted') : cols[bin]; x.stroke(path); });
+  const a = at(g.t, A), b = at(g.t, B) - 1;
+  if (b > a) [[a, 'Start'], [b, 'End']].forEach(([i, word]) => {
+    const [px, py] = onMap(g.xy[i], w, h), end = word === 'End', tw = x.measureText(word).width + 10, ty = py + (end ? 8 : -28), tx = px + 7 + tw > w ? px - 7 - tw : px + 7;
+    x.fillStyle = css('--ink'); x.beginPath(); x.arc(px, py, 5, 0, 7); x.fill();
+    x.fillStyle = css('--surface'); x.fillRect(tx, ty, tw, 20); x.fillStyle = css('--ink'); x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(word, tx + 5, ty + 10);
+  });
+}
+// ------------------------------------------------------------------ grip used
+let GM = 1;
+const onGrip = (la, lo, w, h) => { const r = Math.min(w, h) / 2 - 24; return [w / 2 - la / GM * r, h / 2 - lo / GM * r]; };      // a left-hand bend is drawn on the left
+function drawGrip() {
+  if (!R.series.long) return;
+  const {x, w, h} = canvas($('gg')), lo = R.series.long, la = R.series.lat, a = at(lo.t, A), b = at(lo.t, B), step = Math.max(1, Math.floor((b - a) / 6000));
+  const e1 = extremes(lo, A, B), e2 = extremes(la, A, B);
+  GM = Math.max(.5, Math.ceil(Math.max(...[e1, e2].filter(Boolean).flatMap(e => [-e.lo, e.hi]), 0) * 1.05 * 4) / 4);
+  const r = Math.min(w, h) / 2 - 24;
+  x.strokeStyle = css('--rule'); x.fillStyle = css('--muted'); x.lineWidth = 1; x.textAlign = 'left'; x.textBaseline = 'bottom';
+  const s = GM > 1.5 ? 1 : GM > .75 ? .5 : .25;
+  for (let v = s; v <= GM + 1e-6; v += s) { x.beginPath(); x.arc(w / 2, h / 2, v / GM * r, 0, 7); x.stroke(); x.fillText(v.toFixed(2).replace(/0$/, '') + ' g', w / 2 + v / GM * r * .71 + 3, h / 2 - v / GM * r * .71); }
+  x.beginPath(); x.moveTo(w / 2 - r, h / 2); x.lineTo(w / 2 + r, h / 2); x.moveTo(w / 2, h / 2 - r); x.lineTo(w / 2, h / 2 + r); x.stroke();
+  x.textAlign = 'center'; x.fillText('Accelerating', w / 2, 18); x.fillText('Braking', w / 2, h - 2);
+  x.save(); x.translate(w / 2 - r - 8, h / 2); x.rotate(-Math.PI / 2); x.fillText('Left', 0, 0); x.restore();
+  x.save(); x.translate(w / 2 + r + 8, h / 2); x.rotate(Math.PI / 2); x.fillText('Right', 0, 0); x.restore();
+  x.fillStyle = css('--line'); x.globalAlpha = .3;
+  for (let i = a; i < b; i += step) if (lo.v[i] === lo.v[i]) { const [px, py] = onGrip(la.v[i], lo.v[i], w, h); x.fillRect(px - 1.5, py - 1.5, 3, 3); }
+  x.globalAlpha = 1;
+}
+function dot(id, p) {
+  const {x} = canvas($(id));
+  if (!p) return;
+  x.beginPath(); x.arc(p[0], p[1], 8, 0, 7); x.fillStyle = css('--surface'); x.fill(); x.beginPath(); x.arc(p[0], p[1], 6, 0, 7); x.fillStyle = css('--ink'); x.fill();
+}
+// ------------------------------------------------------------------ the moment pointed at, and the numbers
+function cursor(t) {
+  CUR = t == null ? null : Math.max(A, Math.min(B, t));
+  CHARTS.forEach(c => {
+    if (!c.box) return;
+    const v = CUR == null ? null : value(R.series[c.k], CUR), W = c.box.clientWidth - LEFT;
+    c.cur.style.display = CUR == null ? 'none' : 'block';
+    if (CUR != null) c.cur.style.left = LEFT + (CUR - A) / (B - A) * W + 'px';
+    c.read.textContent = CUR != null ? (v == null ? 'no reading' : c.say(v)) : c.ext && c.end ? c.end(c.ext) : '';
+  });
+  const now = $('now'); now.textContent = '';
+  if (R.gps) {
+    const p = CUR == null ? null : place(CUR), q = p && world(p.lat, p.lon);
+    dot('spot', q && onMap(q, $('map').clientWidth, $('map').clientHeight));
+    if (p) {
+      now.append(clock(CUR) + ' into the run.  ');
+      const l = el('a', 'See this spot on OpenStreetMap');
+      l.href = 'https://www.openstreetmap.org/?mlat=' + p.lat.toFixed(5) + '&mlon=' + p.lon.toFixed(5) + '#map=17/' + p.lat.toFixed(5) + '/' + p.lon.toFixed(5);
+      l.target = '_blank'; l.rel = 'noopener';
+      if (!PHONE) now.append(l);        // its own screen only opens its own pages
+    }
+  }
+  if (!now.textContent && CUR != null) now.textContent = clock(CUR) + ' into the run.';
+  if (R.series.long) {
+    const a = CUR == null ? null : value(R.series.long, CUR), b = CUR == null ? null : value(R.series.lat, CUR);
+    dot('ggspot', a == null || b == null ? null : onGrip(b, a, $('grip').clientWidth, $('grip').clientHeight));
+  }
+}
+function summary() {
+  const box = $('tilesum'), out = [['Time', clock(B - A)]], S = R.series, sp = extremes(S.speed, A, B), lo = extremes(S.long, A, B), la = extremes(S.lat, A, B), ve = extremes(S.vert, A, B);
+  if (R.gps) {
+    const g = R.gps, a = at(g.t, A), b = at(g.t, B + 1e-9) - 1;
+    if (b > a) {
+      const mi = (g.dist[b] - g.dist[a]) / 1609.344;
+      let moving = 0;
+      for (let i = a + 1; i <= b; i++) if (S.speed.v[i] >= 1.5 && g.t[i] - g.t[i - 1] < 30) moving += g.t[i] - g.t[i - 1];
+      out.push(['Distance', mi.toFixed(mi < 10 ? 2 : 1) + ' miles']);
+      if (sp) out.push(['Top speed', sp.hi.toFixed(0) + ' mph']);
+      if (moving > 5) out.push(['Average while moving', (mi / moving * 3600).toFixed(0) + ' mph']);
+    }
+  } else if (sp) out.push(['Top speed', sp.hi.toFixed(0) + ' mph']);
+  if (lo) out.push(['Hardest braking', g2(Math.min(0, lo.lo))], ['Hardest accelerating', g2(Math.max(0, lo.hi))]);
+  if (la) out.push(['Hardest left bend', g2(Math.max(0, la.hi))], ['Hardest right bend', g2(Math.min(0, la.lo))]);
+  if (ve) out.push(['Biggest bump', ve.hi.toFixed(1) + ' g']);
+  box.textContent = '';
+  out.forEach(([k, v]) => { const d = el('div', null, 'tile'); d.append(el('b', v), el('span', k)); box.append(d); });
+}
+function draw(refit) {
+  if (!R || $('view').hidden) return;
+  if (refit) fit();
+  CHARTS.forEach(c => { if (c.box) drawChart(c); });
+  drawTiles(); drawRoute(); drawGrip(); summary(); cursor(CUR);
+  const all = A <= 0 && B >= R.t1;
+  $('range').textContent = all ? '' : clock(A) + ' to ' + clock(B);
+  $('whole').disabled = $('out').disabled = all; $('prev').disabled = A <= 0; $('next').disabled = B >= R.t1;
+  const st = R.stages.findIndex(s => Math.abs(s.from - A) < .01 && Math.abs(s.to - B) < .01);
+  $('stage').value = all ? 'all' : st >= 0 ? String(st) : '';
+}
+function range(a, b) {
+  const least = Math.min(1, R.t1);
+  if (b - a < least) { const m = (a + b) / 2; a = m - least / 2; b = m + least / 2; }
+  if (a < 0) { b -= a; a = 0; }
+  if (b > R.t1) { a = Math.max(0, a - (b - R.t1)); b = R.t1; }
+  A = a; B = b;
+  if (CUR != null && (CUR < A || CUR > B)) CUR = null;
+  draw(true);
+}
+const zoom = f => { const m = CUR == null ? (A + B) / 2 : CUR, k = CUR == null ? .5 : (CUR - A) / (B - A), n = (B - A) * f; range(m - n * k, m + n * (1 - k)); };
+
+// ------------------------------------------------------------------ pointing and dragging
+function drag(box) {
+  let from = null, moved = false;
+  const time = e => { const r = box.getBoundingClientRect(); return A + Math.max(0, Math.min(1, (e.clientX - r.left - LEFT) / (r.width - LEFT))) * (B - A); };
+  const show = (a, b) => CHARTS.forEach(c => { if (!c.box) return; c.sel.style.display = a == null ? 'none' : 'block'; if (a == null) return;
+    const W = c.box.clientWidth - LEFT, k = t => LEFT + (t - A) / (B - A) * W; c.sel.style.left = k(Math.min(a, b)) + 'px'; c.sel.style.width = Math.abs(k(b) - k(a)) + 'px'; });
+  box.addEventListener('pointerdown', e => { if (e.button) return; from = {x: e.clientX, t: time(e)}; moved = false; box.setPointerCapture(e.pointerId); });
+  box.addEventListener('pointermove', e => {
+    if (from && Math.abs(e.clientX - from.x) > 8) moved = true;
+    if (from && moved) show(from.t, time(e));
+    cursor(time(e));
+  });
+  box.addEventListener('pointerup', e => { if (!from) return; const a = from.t, b = time(e), m = moved; from = null; show(null); if (m) range(Math.min(a, b), Math.max(a, b)); else cursor(b); });
+  box.addEventListener('pointercancel', () => { from = null; show(null); });
+  box.addEventListener('dblclick', () => range(0, R.t1));
+}
+$('charts').addEventListener('keydown', e => {
+  const step = (B - A) / 100 * (e.shiftKey ? 10 : 1);
+  if (e.key === 'ArrowRight') cursor((CUR == null ? A : CUR) + step); else if (e.key === 'ArrowLeft') cursor((CUR == null ? B : CUR) - step);
+  else if (e.key === '+' || e.key === '=') zoom(.5); else if (e.key === '-') zoom(2); else if (e.key === 'Escape') range(0, R.t1); else return;
+  e.preventDefault();
+});
+{
+  const box = $('map'), pts = new Map();
+  let pinch = 0, moved = 0;
+  const redraw = () => { drawTiles(); drawRoute(); cursor(CUR); };
+  const zoomAt = (dz, px, py) => {
+    const w = box.clientWidth, h = box.clientHeight, k = mapSize(), x = M.x + (px - w / 2) / k, y = M.y + (py - h / 2) / k;
+    M.z = Math.max(3, Math.min(20, M.z + dz)); const q = mapSize(); M.x = x - (px - w / 2) / q; M.y = y - (py - h / 2) / q; redraw();
+  };
+  const point = (e, reach) => {       // the nearest part of the route to the pointer, of what the graphs show
+    const r = box.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, g = R.gps;
+    let best = reach * reach, t = null;
+    for (let i = at(g.t, A), b = at(g.t, B + 1e-9); i < b; i++) { const [x, y] = onMap(g.xy[i], r.width, r.height), d = (x - px) ** 2 + (y - py) ** 2; if (d < best) { best = d; t = g.t[i]; } }
+    if (t != null) cursor(t);
+  };
+  box.addEventListener('pointerdown', e => { if (e.target.closest('button') || !R || !R.gps) return; pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; pinch = 0; box.setPointerCapture(e.pointerId); });
+  box.addEventListener('pointermove', e => {
+    if (!R || !R.gps) return;
+    const p = pts.get(e.pointerId);
+    if (!p) { if (!e.target.closest('button')) point(e, 40); return; }
+    const dx = e.clientX - p[0], dy = e.clientY - p[1];
+    if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 6) return; }
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const k = mapSize(); M.x -= dx / k / pts.size; M.y -= dy / k / pts.size;
+    if (pts.size === 2) {
+      moved = 99;
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = box.getBoundingClientRect();
+      if (pinch) { zoomAt(Math.log2(d / pinch), (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pinch = d; return; }
+      pinch = d;
+    }
+    redraw();
+  });
+  const up = e => { if (pts.delete(e.pointerId) && e.type === 'pointerup' && moved < 6) point(e, 60); pinch = 0; };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  box.addEventListener('wheel', e => { if (!R || !R.gps) return; e.preventDefault(); const r = box.getBoundingClientRect(); zoomAt(-Math.sign(e.deltaY) * .4, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+  $('zin').onclick = () => zoomAt(1, box.clientWidth / 2, box.clientHeight / 2);
+  $('zout').onclick = () => zoomAt(-1, box.clientWidth / 2, box.clientHeight / 2);
+  $('zfit').onclick = () => { fit(); redraw(); };
+  $('by').onchange = redraw;
+  $('street').onchange = () => { try { localStorage.setItem('rd_street', $('street').checked ? '1' : '0'); } catch (e) { /* not remembered */ } credit(); drawTiles(); };
+}
+function credit() {
+  $('osm').textContent = '';
+  if (!street()) return;
+  const a = el('a', '© OpenStreetMap'); a.href = 'https://www.openstreetmap.org/copyright'; a.target = '_blank'; a.rel = 'noopener'; $('osm').append(a);
+}
+$('whole').onclick = () => range(0, R.t1);
+$('out').onclick = () => zoom(2);
+$('prev').onclick = () => { const n = (B - A) / 2; CUR = null; range(A - n, B - n); };
+$('next').onclick = () => { const n = (B - A) / 2; CUR = null; range(A + n, B + n); };
+$('stage').onchange = () => { const v = $('stage').value; CUR = null; if (v === 'all') range(0, R.t1); else if (v) { const s = R.stages[+v]; range(s.from, s.to); } };
+new ResizeObserver(() => { if (R) requestAnimationFrame(() => draw(false)); }).observe($('view'));
+
+// ------------------------------------------------------------------ opening a run
+const WANT = {
+  gps: ['t_ms', 'lat', 'long', 'speed_mph', 'used'],
+  engine: ['t_ms', 'rpm', 'tps_pct', 'speed'],
+  motion: ['t_ms', 'long_g', 'lat_g', 'vert_g', 'yaw_dps', 'mounted']
+};
+const WORD = {gps: 'GPS', engine: 'engine', motion: 'motion', stage: 'stage'};
+let turn = 0, stop = null;
+/** src: kind -> {bytes, open(signal)}. The route first, as motion takes the longest. */
+async function show(name, src, extra) {
+  const me = ++turn, d = {}, trouble = [];
+  if (stop) stop.abort();
+  stop = new AbortController();
+  const signal = stop.signal;
+  R = null; CUR = null;
+  $('list').hidden = true; $('view').hidden = false; $('title').textContent = when(name);
+  $('vbad').textContent = ''; $('vnote').textContent = ''; $('tilesum').textContent = ''; $('charts').textContent = '';
+  $('mapcard').hidden = $('gripcard').hidden = $('stagepick').hidden = true;
+  $('zip').hidden = SAVED || PHONE || !extra.zip; $('zip').href = '/logs/' + name + '.zip'; $('zip').download = 'rallydash-' + name + '.zip';
+  const read = async k => {
+    if (!src[k]) return;
+    try {
+      const s = await src[k].open(signal), mb = src[k].bytes;
+      if (k === 'stage') d.stage = await stagesOf(s);
+      else d[k] = await numbers(s, WANT[k], mb, n => { if (me === turn) $('busy').textContent = 'Loading the ' + WORD[k] + ' file: ' + size(n) + ' of ' + size(mb); });
+    } catch (e) { if (!signal.aborted) trouble.push('The ' + WORD[k] + ' file couldn\'t be read: ' + e.message + '.'); }
+  };
+  const update = first => {
+    const whole = !R || (A <= 0 && B >= R.t1), r = build(name, d);
+    if (!r) return;
+    R = r;
+    if (R.gps) R.gps.xy = Array.from(R.gps.t, (_, i) => world(R.gps.lat[i], R.gps.lon[i]));
+    if (whole) { A = 0; B = Math.max(1, R.t1); }
+    $('mapcard').hidden = !R.gps; $('gripcard').hidden = !R.series.long;
+    for (const o of $('by').options) o.hidden = o.disabled = !R.series[o.value];
+    if (!R.series[$('by').value]) $('by').value = 'speed';
+    $('stagepick').hidden = !R.stages.length;
+    $('stage').textContent = '';
+    const opt = (v, t) => { const o = el('option', t); o.value = v; $('stage').append(o); };
+    opt('all', 'the whole run'); R.stages.forEach((s, i) => opt(String(i), s.name + ' (' + clock(s.to - s.from) + ')')); opt('', 'part of the run');
+    makeCharts(); draw(first || whole);
+  };
+  $('busy').textContent = 'Loading…';
+  await Promise.all(['gps', 'stage', 'engine'].map(read));
+  if (me !== turn) return;
+  update(true);
+  if (src.motion) { $('busy').textContent = 'Loading the motion file…'; await new Promise(r => setTimeout(r, 30)); await read('motion'); if (me !== turn) return; update(false); }
+  $('busy').textContent = '';
+  const notes = [];
+  if (!R) trouble.push('There is nothing to show in this run.');
+  else {
+    if (extra.current) notes.push('This run is still being recorded: this is the run so far. Open it again for the rest.');
+    if (!R.gps) notes.push('This run has no GPS positions, so there is no map.');
+    if (!src.motion) notes.push('This run has no motion file.');
+    else if (R.blank && d.motion) notes.push('The motion sensors hadn\'t learned which way the car faces (or the phone was out of place), so there is no braking or cornering to show.');
+    else if (R.out > 1) notes.push('The phone was moved or handled for ' + clock(R.out) + ' of this run. Its motion readings are left out there.');
+  }
+  $('vnote').textContent = notes.join(' '); $('vbad').textContent = trouble.join(' ');
+}
+function toList() {
+  turn++; if (stop) stop.abort();
+  R = null; $('view').hidden = true; $('list').hidden = false; $('title').textContent = 'Runs';
+}
+$('back').onclick = () => { if (location.hash.length > 1) location.hash = ''; else toList(); };
+
+let RUNS = [];
+function fromCar(r) {
+  const src = {};
+  for (const k in r.files) src[k] = {bytes: r.files[k].bytes, open: async signal => {
+    const a = await fetch('/logs/' + r.files[k].name, {signal});
+    if (!a.ok) throw new Error(a.status === 404 ? 'it isn\'t on the controller any more' : a.status === 401 ? 'this device isn\'t paired with the controller' : 'the controller answered ' + a.status);
+    return a.body;
+  }};
+  return show(r.run, src, {zip: true, current: r.current});
+}
+function route() {
+  const n = location.hash.slice(1), r = RUNS.find(x => x.run === n);
+  if (r) fromCar(r); else if (!OPENED) toList();
+}
+let OPENED = false;      // looking at files from this computer, which have no address
+async function openFiles(list) {
+  $('lbad').textContent = '';
+  const runs = {};
+  try {
+    for (const f of list) {
+      const inside = /\.zip$/i.test(f.name) ? await unzip(f) : {[f.name]: {bytes: f.size, open: async () => f.stream()}};
+      for (const n in inside) { const m = NAME.exec(n); if (m) (runs[m[2]] = runs[m[2]] || {})[m[1] === 'pidash' ? 'engine' : m[1]] = inside[n]; }
+    }
+  } catch (e) { toList(); $('lbad').textContent = e.message + '.'; return; }
+  const names = Object.keys(runs).sort().reverse();
+  if (!names.length) { toList(); $('lbad').textContent = 'No RallyDash run in there. Choose the zip from Download run, or its .csv files with the names they came with.'; return; }
+  const go = n => { OPENED = true; if (location.hash.length > 1) history.replaceState(null, '', location.pathname); show(n, runs[n], {}); };
+  if (names.length === 1) { go(names[0]); return; }
+  // several: choose
+  toList();
+  $('runs').textContent = '';
+  names.forEach(n => { const d = el('div', null, 'run'), acts = el('div', null, 'acts'), b = el('button', 'View', 'primary'); b.type = 'button'; b.onclick = () => go(n); acts.append(b); d.append(el('span', when(n), 'when'), acts); $('runs').append(d); });
+}
+$('files').onchange = () => { const f = [...$('files').files]; $('files').value = ''; if (f.length) openFiles(f); };
+$('openlab').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('files').click(); } };
+if (!WEBSITE && !PHONE) {
+  addEventListener('dragover', e => { e.preventDefault(); $('drop').hidden = false; });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').hidden = true; });
+  addEventListener('drop', e => { e.preventDefault(); $('drop').hidden = true; const f = [...e.dataTransfer.files]; if (f.length) openFiles(f); });
+}
+
+function listRuns() {
+  const box = $('runs'); box.textContent = '';
+  if (!RUNS.length) box.append(el('p', 'No runs yet. One is recorded each time the engine runs or the car moves.', 'muted'));
+  RUNS.forEach(r => {
+    const d = el('div', null, 'run'), acts = el('div', null, 'acts'), all = Object.values(r.files).reduce((n, f) => n + f.bytes, 0);
+    const len = r.seconds > 0 && r.seconds < 172800 ? (r.seconds < 90 ? r.seconds + ' seconds' : r.seconds < 5400 ? Math.round(r.seconds / 60) + ' minutes' : (r.seconds / 3600).toFixed(1) + ' hours') + ', ' : '';
+    d.append(el('span', when(r.run), 'when'), el('span', (r.current ? 'recording now, ' : '') + len + size(all), 'muted'), acts);
+    if (!WEBSITE) {
+      const v = el('a', 'View', 'btn primary'); v.href = '#' + r.run; acts.append(v);
+      if (!PHONE) {
+        const z = el('a', 'Download run', 'btn'); z.href = '/logs/' + r.run + '.zip'; z.download = 'rallydash-' + r.run + '.zip'; acts.append(z);
+        const m = el('details'); m.append(el('summary', 'Separate files, for a spreadsheet'));
+        for (const k of ['gps', 'motion', 'engine', 'stage']) if (r.files[k]) { const a = el('a', WORD[k] + ' (' + size(r.files[k].bytes) + ')'); a.href = '/logs/' + r.files[k].name; a.download = r.files[k].name; m.append(a); }
+        d.append(m);
+      }
+    }
+    box.append(d);
+  });
+}
+async function start() {
+  try { if (localStorage.getItem('rd_street') === '0') $('street').checked = false; } catch (e) { /* not remembered */ }
+  if (SAVED) {
+    $('save').hidden = $('streetlab').hidden = true;
+    $('lnote').textContent = 'Open a run that you downloaded from the controller: its zip file, or the .csv files from it. You can also drop them on this page. They stay on this computer.';
+    return;
+  }
+  credit();
+  $('nav').hidden = false;
+  if (WEBSITE || PHONE) $('tools').hidden = true;
+  try {
+    const a = await fetch('/api/runs');
+    if (!a.ok) throw new Error('it answered ' + a.status);
+    const j = await a.json();
+    document.documentElement.dataset.theme = j.theme; RUNS = j.runs;
+    $('lnote').textContent = (WEBSITE ? 'To see or download a run, open this page in a browser on the car\'s Wi-Fi: runs are too big to send from here. ' : PHONE ? 'To download a run, open this page in a laptop\'s browser on the car\'s Wi-Fi. ' : '')
+      + (j.logging ? '' : 'Logging is off: switch it on in Settings. ') + 'The oldest runs are deleted when they pass ' + j.max_mb + ' MB in total. The phone has ' + j.free_mb + ' MB free.';
+  } catch (e) { $('lbad').textContent = 'The controller didn\'t give its list of runs: ' + e.message + '.'; return; }
+  listRuns();
+  addEventListener('hashchange', () => { OPENED = false; route(); });
+  route();
+}
+start();
+</script>
+</body>
+</html>

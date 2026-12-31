@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.26.1";
+    public static final String VERSION = "2.27.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -1709,7 +1709,12 @@ public final class Engine {
                     res.json(200, Json.obj("present", Certs.present(dir), "checks", out));
                     return;
                 }
-                case "/logs": case "/logs/": res.text(200, "text/html; charset=utf-8", logsPage()); return;
+                case "/logs": case "/logs/": asset(res, "runs.html"); return;
+                case "/api/runs": res.json(200, runsInfo()); return;
+                case "/logs/viewer":
+                    // the same page, to keep on a computer: it opens downloaded runs without the car (2.27.0)
+                    res.send(200, "text/html; charset=utf-8", pf.asset("runs.html"), header("Content-Disposition", "attachment; filename=\"rallydash-viewer.html\""));
+                    return;
                 case "/apps": case "/apps.html": asset(res, "apps.html"); return;
                 case "/api/apps": res.json(200, appsInfo()); return;
                 default:
@@ -1736,6 +1741,19 @@ public final class Engine {
                         if (DataLogger.isLog(name) && f.isFile()) {
                             res.file(f, "text/csv; charset=utf-8", name);
                             return;
+                        }
+                        if (name.matches("\\d{8}-\\d{6}\\.zip")) {
+                            // a whole run (2.27.0)
+                            String run = name.substring(0, 15);
+                            List<File> files = new ArrayList<>();
+                            for (File x : DataLogger.allFiles(logger.dir())) if (DataLogger.stampOf(x.getName()).equals(run)) files.add(x);
+                            if (!files.isEmpty()) {
+                                Thread me = Thread.currentThread();
+                                int usual = me.getPriority();
+                                me.setPriority(Thread.MIN_PRIORITY);    // packing it can wait for tracking and the screens
+                                try { res.zip(files, LOGS_README, "rallydash-" + name); } finally { me.setPriority(usual); }
+                                return;
+                            }
                         }
                     }
                     res.text(404, "text/plain", "not found");
@@ -1992,43 +2010,46 @@ public final class Engine {
         }
     }
 
-    private static String size(File f) {
-        long sz = f.length();
-        return sz >= 104858 ? String.format(Locale.ROOT, "%.1f MB", sz / 1048576.0) : Math.max(1, sz / 1024) + " kB";
-    }
-
-    private String logsPage() {
+    /** The runs, newest first, for the Runs page: each one's files, and roughly how long it lasted. */
+    private Map<String, Object> runsInfo() {
         Object current = logger.status().get("run");
-        StringBuilder rows = new StringBuilder();
-        for (String n : DataLogger.runs(logger.dir())) {
-            String when = n.substring(0, 4) + "-" + n.substring(4, 6) + "-" + n.substring(6, 8) + " "
-                    + n.substring(9, 11) + ":" + n.substring(11, 13);
-            rows.append("<tr><td>").append(when).append("</td><td>").append(n.equals(current) ? "recording now" : "").append("</td>");
-            for (String[] k : new String[][]{{"pidash-", "engine"}, {"gps-", "GPS"}, {"motion-", "motion"}, {"stage-", "stages"}}) {
-                File f = new File(logger.dir(), k[0] + n + ".csv");
-                rows.append("<td>");
-                if (f.isFile()) rows.append("<a href=\"/logs/").append(f.getName()).append("\" download>").append(k[1]).append("</a> ").append(size(f));
-                rows.append("</td>");
-            }
-            rows.append("</tr>");
+        Map<String, Map<String, Object>> runs = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
+        SimpleDateFormat stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT);
+        for (File f : DataLogger.allFiles(logger.dir())) {
+            String n = DataLogger.stampOf(f.getName()), kind = f.getName().substring(0, f.getName().indexOf('-'));
+            Map<String, Object> r = runs.get(n);
+            if (r == null) runs.put(n, r = Json.obj("run", n, "current", n.equals(current), "seconds", 0L, "files", Json.obj()));
+            @SuppressWarnings("unchecked") Map<String, Object> files = (Map<String, Object>) r.get("files");
+            files.put(kind.equals("pidash") ? "engine" : kind, Json.obj("name", f.getName(), "bytes", f.length()));
+            try {
+                // from its start to when a file was last written to
+                long s = (f.lastModified() - stamp.parse(n).getTime()) / 1000;
+                if (s > (Long) r.get("seconds")) r.put("seconds", s);
+            } catch (java.text.ParseException ignored) { }
         }
         Config c = cfg;
-        String note = c.log.equals("off") ? "Logging is off: switch it on in Settings."
-                : String.format(Locale.ROOT, "%d MB free. Oldest files are deleted above %d MB in total. On the tablet they are in %s",
-                Files.freeMb(logger.dir()), (long) c.logMaxMb, logger.dir().getAbsolutePath());
-        return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Logs</title><style>"
-                + "@font-face { font-family: \"Barlow Condensed\"; src: url(/fonts/barlow-condensed-500.woff2) format(\"woff2\"); font-weight: 500; }"
-                + "@font-face { font-family: \"Barlow Condensed\"; src: url(/fonts/barlow-condensed-600.woff2) format(\"woff2\"); font-weight: 600; }"
-                + ":root { --bg: #000; --ink: #FFB21A; --muted: #A47318; --rule: #3A2909; color-scheme: dark; }"
-                + "body { margin: 0; padding: 24px; background: var(--bg); color: var(--ink); font: 500 19px/1.35 \"Barlow Condensed\", \"Arial Narrow\", sans-serif; }"
-                + "h1 { font-weight: 600; font-size: 30px; margin: 0 0 4px; } p { color: var(--muted); margin: 0 0 18px; }"
-                + "table { border-collapse: collapse; width: 100%; max-width: 720px; } td, th { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); }"
-                + "th { color: var(--muted); } td.n, th.n { text-align: right; } a { color: var(--ink); font-weight: 600; }"
-                + "</style></head><body><h1>Logs</h1><p>" + note + " <a href=\"/\">Dashboard</a> <a href=\"/settings\">Settings</a></p>"
-                + "<table><thead><tr><th>Run started</th><th></th><th>Engine</th><th>GPS</th><th>Motion sensors</th><th>Stages</th></tr></thead><tbody>"
-                + (rows.length() > 0 ? rows : "<tr><td colspan=\"6\">No logs yet.</td></tr>") + "</tbody></table></body></html>";
+        return Json.obj("runs", new ArrayList<Object>(runs.values()), "logging", !c.log.equals("off"), "theme", c.theme, "free_mb", (long) Files.freeMb(logger.dir()),
+                "max_mb", (long) c.logMaxMb, "folder", logger.dir().getAbsolutePath());
     }
+
+    /** Goes in each downloaded run: what its files and columns are, for a spreadsheet or another program. */
+    private static final String LOGS_README = String.join("\r\n",
+            "RallyDash run",
+            "",
+            "To see it on a map with graphs: open the Runs page on the controller (or the viewer saved from it) and choose",
+            "\"Open downloaded files\", then this zip.",
+            "",
+            "Every row has t_ms: the time in UTC milliseconds on the controller's clock. Use it to line the files up.",
+            "",
+            "gps-...csv     every GPS fix. lat and long in degrees, speed_mph, course in degrees, alt in metres, sats is satellites,",
+            "               hdop is the accuracy (lower is better), used is 0 for a fix that was too poor to use.",
+            "motion-...csv  the motion sensors, about 100 rows a second.",
+            "               long_g: + accelerating, - braking.   lat_g: + in a left-hand bend, - in a right-hand one.",
+            "               vert_g: 1.0 on a smooth road.   yaw_dps: turning, degrees a second, + to the left.",
+            "               ax to gz_dps are the phone's own readings.   mounted is 0 while the phone was out of place: leave those rows out.",
+            "pidash-...csv  the engine. rpm, tps_pct is the throttle, map_kpa, afr, clt_c is the coolant, speed is in mph.",
+            "stage-...csv   the stage timer: when each stage was armed, started and finished.",
+            "");
 
     // ------------------------------------------------------------------ pages: the trip meter (8090, as pitrip)
     /**

@@ -115,6 +115,41 @@ public final class Http extends Thread {
             out.flush();
             sent = true;
         }
+
+        /**
+         * Several files as one zip, packed as it's sent (2.27.0): nothing is kept on the phone, and little in memory. Each file is
+         * what is there now, as one may still be being written. readme goes in as README.txt.
+         */
+        public void zip(java.util.List<java.io.File> files, String readme, String downloadName) throws IOException {
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nConnection: close\r\nCache-Control: no-store\r\n"
+                    + "Content-Disposition: attachment; filename=\"" + downloadName + "\"\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            sent = true;
+            java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(out, 65536));
+            z.setLevel(java.util.zip.Deflater.BEST_SPEED);
+            byte[] buf = new byte[65536];
+            for (java.io.File f : files) {
+                long left = f.length();
+                java.util.zip.ZipEntry e = new java.util.zip.ZipEntry(f.getName());
+                e.setTime(f.lastModified());
+                try (InputStream in = new java.io.FileInputStream(f)) {
+                    z.putNextEntry(e);
+                    while (left > 0) {
+                        int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                        if (n <= 0) break;
+                        z.write(buf, 0, n);
+                        left -= n;
+                    }
+                    z.closeEntry();
+                } catch (java.io.FileNotFoundException gone) {
+                    // cleared out to make room since the page was opened: the rest still go
+                }
+            }
+            z.putNextEntry(new java.util.zip.ZipEntry("README.txt"));
+            z.write(readme.getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
+            z.finish();
+            z.flush();
+        }
     }
 
     static String reason(int code) {

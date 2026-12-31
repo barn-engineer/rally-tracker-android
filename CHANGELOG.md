@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.27.0
+
+**See your runs on a map, and download each one in one go.** There's a new Runs page. In a laptop's browser on the car's
+Wi-Fi, open Settings, then **Runs**.
+
+- **Download run** gives one zip with everything from that run: GPS, motion, engine and stage timer, and a note of what the
+  columns mean. The separate files are still there, under each run.
+- **View** shows the route on a map, coloured by speed, by braking and accelerating, or by cornering.
+- **Graphs** of speed, braking and accelerating, cornering, bumps and turning, with rpm and throttle if there's engine data.
+  Drag across one to zoom in. Point at a graph and the map shows where the car was, and the other way round.
+- **Grip used** shows how hard the car was braked and cornered at the same time.
+- **The main figures** (distance, top and average speed, hardest braking and cornering, biggest bump) are for whatever part
+  you're looking at. If you used the stage timer, you can go straight to a stage.
+- **At home, without the car:** press **Save this page to use at home** once. Open that file on your computer, and give it the
+  runs you downloaded. They stay on your computer. It shows the route without the street map, as OpenStreetMap doesn't
+  allow its map in a page saved on a computer.
+- On the controller, the street map needs internet, and asks OpenStreetMap for the area shown. You can switch it off.
+- Motion readings from while the phone was handled or out of place are left out.
+- **Fixed:** asking for a long log through the RallyDash website read all of it into the phone's memory before refusing it as
+  too big. It now stops early.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. Tried on a computer with made-up runs, up to 2 hours long.
+**Not yet tried with a real drive, or with a real phone sending the files.**
+
 ## 2.26.1
 
 **Fixed: the controller could stop tracking once the car was parked.**

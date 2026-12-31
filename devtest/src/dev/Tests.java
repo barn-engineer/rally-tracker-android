@@ -79,6 +79,7 @@ public final class Tests {
         runLogs();
         parkedKeepsGoing();
         keepsAnswering();
+        runsPage();
         batching();
         events();
         autoCal();
@@ -1039,6 +1040,74 @@ public final class Tests {
     }
 
     /** 2.26.1: the web server carries on after an error, and the history of troubles notes gaps and anything stuck. */
+    /** 2.27.0: the runs listed, and a whole run as one zip, exactly as on the phone. */
+    @SuppressWarnings("unchecked")
+    static void runsPage() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("runs").toFile(), logs = new File(dir, "logs");
+        logs.mkdirs();
+        String a = "20261214-101500", b = "20261215-090000";
+        Map<String, byte[]> was = new LinkedHashMap<>();
+        StringBuilder motion = new StringBuilder(Motion.HEAD);
+        for (int i = 0; i < 40000; i++) motion.append("2026-12-14 10:15:00.000,").append(1765707300000L + i * 10L).append(",0.1,0.2,9.8,,,,0.1,").append(i % 7).append(",1.0,,,,1\n");
+        was.put("gps-" + a + ".csv", DataLogger.GPS_HEAD.getBytes(StandardCharsets.UTF_8));
+        was.put("motion-" + a + ".csv", motion.toString().getBytes(StandardCharsets.UTF_8));
+        was.put("stage-" + a + ".csv", StageLog.HEAD.getBytes(StandardCharsets.UTF_8));
+        for (Map.Entry<String, byte[]> f : was.entrySet()) java.nio.file.Files.write(new File(logs, f.getKey()).toPath(), f.getValue());
+        java.nio.file.Files.write(new File(logs, "pidash-" + b + ".csv").toPath(), "x\n".getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Files.write(new File(logs, "secret.txt").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Files.write(new File(dir, "runs.html").toPath(), "the page".getBytes(StandardCharsets.UTF_8));
+        long start = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss").parse(a).getTime();
+        for (String n : was.keySet()) new File(logs, n).setLastModified(start + (n.startsWith("motion") ? 400000 : 100000));
+        Engine e = controller(dir);
+        try {
+            String at = "http://127.0.0.1:48080";
+            Map<String, Object> all = null;
+            for (int i = 0; i < 50 && all == null; i++) {
+                try (java.io.InputStream in = new java.net.URL(at + "/api/runs").openStream()) { all = Json.parseObject(new String(all(in), StandardCharsets.UTF_8)); }
+                catch (IOException x) { Thread.sleep(100); }
+            }
+            List<Object> runs = (List<Object>) all.get("runs");
+            Map<String, Object> r = (Map<String, Object>) runs.get(1), files = (Map<String, Object>) r.get("files");
+            check(runs.size() == 2 && b.equals(((Map<String, Object>) runs.get(0)).get("run")) && a.equals(r.get("run")), "runs: newest first: " + runs);
+            check(files.size() == 3 && ((Number) ((Map<String, Object>) files.get("motion")).get("bytes")).intValue() == motion.length()
+                    && ((Number) r.get("seconds")).intValue() == 400, "runs: its files, and how long it lasted: " + r);
+            Map<String, byte[]> got = new LinkedHashMap<>();
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.net.URL(at + "/logs/" + a + ".zip").openStream())) {
+                for (java.util.zip.ZipEntry x; (x = z.getNextEntry()) != null; ) got.put(x.getName(), all(z));
+            }
+            boolean same = got.size() == 4 && got.containsKey("README.txt");
+            for (String n : was.keySet()) same &= Arrays.equals(was.get(n), got.get(n));
+            check(same, "runs: the zip holds that run's files, whole, and no others: " + got.keySet());
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(at + "/logs/20200101-000000.zip").openConnection();
+            check(c.getResponseCode() == 404, "runs: no such run");
+            c = (java.net.HttpURLConnection) new java.net.URL(at + "/logs/secret.txt").openConnection();
+            check(c.getResponseCode() == 404, "runs: only the logs can be fetched");
+            c = (java.net.HttpURLConnection) new java.net.URL(at + "/logs/viewer").openConnection();
+            check(String.valueOf(c.getHeaderField("Content-Disposition")).contains("rallydash-viewer.html") && "the page".equals(new String(all(c.getInputStream()), StandardCharsets.UTF_8)),
+                    "runs: the page, to keep");
+        } finally {
+            e.stop();
+        }
+        // through the account site: a long log is stopped as soon as it's too big, not read into memory first
+        int[] sent = {0};
+        Manage m = new Manage(new Manage.Pages() {
+            @Override public void dash(Http.Request q, Http.Response r) throws IOException {
+                java.io.OutputStream o = r.stream();
+                for (int i = 0; i < 1000; i++) { o.write(new byte[100000]); sent[0]++; }
+            }
+            @Override public void trip(Http.Request q, Http.Response r) { }
+        }, p -> true);
+        String said = new String(m.run(Json.obj("id", "z", "path", "/logs/x"), System.currentTimeMillis()).get(0), StandardCharsets.UTF_8);
+        check(said.contains("413") && said.contains("Too big") && sent[0] < 20, "manage: too big, stopped after " + sent[0] + " parts");
+    }
+
+    static byte[] all(java.io.InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        byte[] b = new byte[8192];
+        for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+        return o.toByteArray();
+    }
+
     static void keepsAnswering() throws Exception {
         Http h = new Http("again-test", 0, (q, r) -> r.json(200, Json.obj("ok", true)));
         List<String> said = Collections.synchronizedList(new ArrayList<>());
