@@ -1008,7 +1008,7 @@ public final class Tests {
         Thread gps = new Thread(() -> {
             double lat = 52.34;
             for (int i = 0; on[0]; i++) {
-                boolean moving = i < 20;
+                boolean moving = i < 40;       // 4 s: a run starts after 3 (2.27.2)
                 if (moving) lat += 1e-5;
                 e.onFix(new Fix(System.currentTimeMillis(), lat, 1.67, moving ? 10 : 0, 0.0, 30.0, 9, 0.9));
                 fixes.incrementAndGet();
@@ -1026,7 +1026,7 @@ public final class Tests {
         });
         for (Thread t : new Thread[]{sensors, gps, page}) { t.setDaemon(true); t.start(); }
         // the run ends after 10 s parked, looked at every 2 s
-        for (int i = 0; i < 160 && run[1] == null; i++) Thread.sleep(100);
+        for (int i = 0; i < 200 && run[1] == null; i++) Thread.sleep(100);
         Thread.sleep(500);
         long f = fixes.get(), n = answers.get();
         Thread.sleep(1500);
@@ -1180,6 +1180,17 @@ public final class Tests {
         long t0 = 1797400000000L;
         lg.gps(new Fix(t0, 52.34, 1.67, 0, null, null, 9, 0.9, 0), true, 0);
         check(lg.currentStamp() == null, "no run while parked");
+        // 2.27.2: a parked phone's GPS jumping about, as a real one did: one fast fix, or a few with slow ones between
+        DataLogger still = new DataLogger(c, java.nio.file.Files.createTempDirectory("runs").toFile());
+        for (int i = 0; i < 60; i++) still.gps(new Fix(t0 + i * 1000, 52.34, 1.67, i % 4 == 3 ? 0 : 6, null, null, 7, 1.8, i), true, i);
+        check(still.currentStamp() == null, "no run from a parked phone's GPS jumping about");
+        still.gps(new Fix(t0 + 60000, 52.34, 1.67, 9, null, null, 7, 1.8, 60), true, 60);
+        still.gps(new Fix(t0 + 61000, 52.34, 1.67, 0, null, null, 3, 12.0, 61), false, 61);
+        still.gps(new Fix(t0 + 62000, 52.34, 1.67, 9, null, null, 7, 1.8, 62), true, 62);
+        check(still.currentStamp() == null, "no run yet after 2 s of moving");
+        still.gps(new Fix(t0 + 63000, 52.34, 1.67, 9, null, null, 7, 1.8, 63), true, 63);
+        check(still.currentStamp() != null && ((Number) still.status().get("gps_rows")).intValue() == 3, "a run after 3 s, with the fixes since it moved: " + still.status());
+        still.close();
         for (int i = 1; i <= 20; i++) lg.gps(new Fix(t0 + i * 1000, 52.34 + i * 1e-4, 1.67, 10, 0.0, 30.0, 9, 0.9, i), true, i);
         lg.gps(new Fix(t0 + 21000, 52.9, 1.67, 10, null, null, 3, 12.0, 21), false, 21);
         String run = lg.currentStamp();

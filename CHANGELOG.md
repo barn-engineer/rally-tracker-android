@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.27.2
+
+**A parked car no longer records runs of nothing.**
+
+- With no engine data, one GPS reading of 5 mph started a run. A parked phone's GPS can jump that much for a moment, and each
+  jump made a 5-minute run, filling the list and the space. The car must now be moving for 3 seconds.
+- The GPS readings from those 3 seconds are kept, and go in the run. The motion sensors start 3 seconds later than before.
+- With engine data, nothing changes: recording starts as soon as the engine runs.
+- The speed is still yours to choose: Settings, **Moving above (mph)**.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. **Not yet tried on a real drive.**
+
 ## 2.27.1
 
 **Fixed: Download run stopped straight away with "Check internet connection".**

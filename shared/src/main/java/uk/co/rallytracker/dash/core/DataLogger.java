@@ -135,15 +135,32 @@ public final class DataLogger {
         if (!state.equals("full") && !state.equals("error")) state = cfg.log.equals("off") ? "off" : "waiting";
     }
 
-    /** Every GPS fix, and whether it was good enough to use. Starts a run when the car moves. */
+    /** How long the GPS must say the car is moving before that starts a run. */
+    static final double MOVE_HOLD_S = 3;
+    private double tFast = -1;                              // moving since then, with no run yet; -1 if not
+    private final List<String> early = new ArrayList<>();   // the fixes since then, for the run's file if it starts
+
+    /**
+     * Every GPS fix, and whether it was good enough to use. Starts a run when the car has been moving for 3 s: a parked phone's
+     * GPS can jump past log_move_mph for a moment, and each jump used to make a 5-minute run of nothing (2.27.2).
+     */
     public synchronized void gps(Fix x, boolean used, double now) {
         Config c = cfg;
         if (c.log.equals("off") || x == null) return;
         tLastData = now;
         if (used && x.speedMph() >= c.logMoveMph) tLastMove = now;
+        long ms = System.currentTimeMillis();
         if (run == null) {
-            boolean go = c.log.equals("always") || (used && x.speedMph() >= c.logMoveMph);
-            if (!go || !ensureRun(now, c)) return;
+            if (!c.log.equals("always")) {
+                if (!used) return;                          // a poor fix says nothing either way
+                if (x.speedMph() < c.logMoveMph) { notMoving(); return; }
+                if (tFast < 0) tFast = now;
+                if (now - tFast < MOVE_HOLD_S) {
+                    if (early.size() < 100) early.add(row(x, true, ms));
+                    return;
+                }
+            }
+            if (!ensureRun(now, c)) return;
         }
         try {
             if (gf == null) {
@@ -151,25 +168,33 @@ public final class DataLogger {
                 boolean fresh = !p.exists() || p.length() == 0;
                 gf = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(p, true), StandardCharsets.UTF_8), 64 * 1024);
                 if (fresh) gf.write(GPS_HEAD);
+                for (String r : early) gf.write(r);
                 gpath = p;
-                grows = 0;
+                grows = early.size();
             }
-            long ms = System.currentTimeMillis();
-            StringBuilder sb = new StringBuilder(128);
-            sb.append(wall(ms)).append(',').append(ms).append(',').append(x.utcMs)
-                    .append(String.format(Locale.ROOT, ",%.7f,%.7f,%.2f,", x.lat, x.lon, x.speedMph()))
-                    .append(x.course == null ? "" : String.format(Locale.ROOT, "%.1f", x.course)).append(',')
-                    .append(x.alt == null ? "" : String.format(Locale.ROOT, "%.1f", x.alt)).append(',')
-                    .append(x.sats == null ? "" : String.valueOf(x.sats)).append(',')
-                    .append(x.hdop == null ? "" : String.format(Locale.ROOT, "%.1f", x.hdop)).append(',')
-                    .append(used ? '1' : '0').append('\n');
-            gf.write(sb.toString());
+            notMoving();                                    // in the file now, or the engine started the run
+            gf.write(row(x, used, ms));
             grows++;
         } catch (IOException ex) {
             Log.w("GPS log: " + ex.getMessage());
             try { if (gf != null) gf.close(); } catch (IOException ignored) {}
             gf = null;
         }
+    }
+
+    private void notMoving() {
+        tFast = -1;
+        early.clear();
+    }
+
+    private static String row(Fix x, boolean used, long ms) {
+        return wall(ms) + ',' + ms + ',' + x.utcMs
+                + String.format(Locale.ROOT, ",%.7f,%.7f,%.2f,", x.lat, x.lon, x.speedMph())
+                + (x.course == null ? "" : String.format(Locale.ROOT, "%.1f", x.course)) + ','
+                + (x.alt == null ? "" : String.format(Locale.ROOT, "%.1f", x.alt)) + ','
+                + (x.sats == null ? "" : String.valueOf(x.sats)) + ','
+                + (x.hdop == null ? "" : String.format(Locale.ROOT, "%.1f", x.hdop)) + ','
+                + (used ? '1' : '0') + '\n';
     }
 
     static String wall(long ms) {
