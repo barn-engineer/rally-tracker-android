@@ -83,6 +83,7 @@ public final class Tests {
         batching();
         events();
         autoCal();
+        motionLearns();
         eventsWalking();
         motionHandled();
         fixFilter();
@@ -1190,6 +1191,15 @@ public final class Tests {
         check(still.currentStamp() == null, "no run yet after 2 s of moving");
         still.gps(new Fix(t0 + 63000, 52.34, 1.67, 9, null, null, 7, 1.8, 63), true, 63);
         check(still.currentStamp() != null && ((Number) still.status().get("gps_rows")).intValue() == 3, "a run after 3 s, with the fixes since it moved: " + still.status());
+        // 2.27.3: nor does the jumping about keep a run going once parked
+        for (int i = 64; i < 200; i++) { still.gps(new Fix(t0 + i * 1000, 52.34, 1.67, i % 20 == 0 ? 6 : 0, null, null, 7, 1.8, i), true, i); still.tick(i); }
+        check(still.currentStamp() == null, "the run ends though the parked phone's GPS jumps about: " + still.status());
+        for (int i = 200; i < 209; i++) still.gps(new Fix(t0 + i * 1000, 52.34, 1.67, i == 200 ? 0 : 3, null, null, 7, 1.8, i), true, i);
+        check(still.currentStamp() == null, "no run from 8 s of drifting at 7 mph");
+        still.gps(new Fix(t0 + 240000, 52.34, 1.67, 3, null, null, 7, 1.8, 240), true, 240);
+        check(still.currentStamp() == null, "nor from a gap in the GPS between two of those");
+        for (int i = 241; i <= 250; i++) still.gps(new Fix(t0 + i * 1000, 52.34, 1.67, 3, null, null, 7, 1.8, i), true, i);
+        check(still.currentStamp() != null && ((Number) still.status().get("gps_rows")).intValue() == 11, "a run from 10 s of going slowly, with all its fixes: " + still.status());
         still.close();
         for (int i = 1; i <= 20; i++) lg.gps(new Fix(t0 + i * 1000, 52.34 + i * 1e-4, 1.67, 10, 0.0, 30.0, 9, 0.9, i), true, i);
         lg.gps(new Fix(t0 + 21000, 52.9, 1.67, 10, null, null, 3, 12.0, 21), false, 21);
@@ -1567,6 +1577,55 @@ public final class Tests {
         pk = m.takePeaks();
         check(pk != null && Math.abs(Double.parseDouble(pk.get("g_lon")) + 0.6) < 0.06 && Math.abs(Double.parseDouble(pk.get("g_vmax")) - 1) < 0.06,
                 "braking after the phone moved: " + pk);
+    }
+
+    /** 2.27.3: put back in its holder a quarter turn round, on an ordinary road with a late, rough GPS: right within a minute, and stays right. */
+    static void motionLearns() throws Exception {
+        double[][] is = rot(Math.toRadians(40), Math.toRadians(35)), was = rot(Math.toRadians(130), Math.toRadians(35));
+        Config c = new Config();
+        final double[] v = {10};
+        final int[] saves = {0};
+        final Motion[] mm = new Motion[1];
+        mm[0] = new Motion(c, java.nio.file.Files.createTempDirectory("learn").toFile(), () -> null, () -> v[0], cal -> {
+            saves[0]++;
+            c.apply(Json.obj("motion_cal", cal), true);
+            mm[0].reconfigure(c);
+        });
+        Motion m = mm[0];
+        // up as it is now, forward as it was: what levelling leaves when only the direction has changed
+        double[] up = {is[0][2], is[1][2], is[2][2]}, f = {was[0][0], was[1][0], was[2][0]};
+        double k = f[0] * up[0] + f[1] * up[1] + f[2] * up[2], len = 0;
+        for (int i = 0; i < 3; i++) { f[i] -= k * up[i]; len += f[i] * f[i]; }
+        for (int i = 0; i < 3; i++) f[i] /= Math.sqrt(len);
+        double[] left = {up[1] * f[2] - up[2] * f[1], up[2] * f[0] - up[0] * f[2], up[0] * f[1] - up[1] * f[0]};
+        List<Double> cal = new ArrayList<>();
+        for (double[] row : new double[][]{f, left, up}) for (double x : row) cal.add(x);
+        for (int i = 0; i < 3; i++) cal.add(0.0);
+        c.apply(Json.obj("motion_cal", cal), true);
+        m.reconfigure(c);
+        double[] fwd = {is[0][0], is[1][0], is[2][0]};
+        java.util.function.Supplier<Double> out = () -> {
+            double d = 0;
+            for (int i = 0; i < 3; i++) d += c.motionCal.get(i) * fwd[i];
+            return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, d))));
+        };
+        check(out.get() > 60, "learning forward: starts well out: " + out.get());
+        Random rnd = new Random(9);
+        double[] past = new double[60];
+        double at60 = 0, worst = 0;
+        for (int i = 0; i < 60000; i++) {               // 10 minutes
+            double t = i / 100.0, acc = 1.2 * Math.sin(t / 5), turn = 0.12 * Math.sin(t / 3.7) + 0.05 * Math.sin(t / 11), g = Motion.G;
+            v[0] = 12 - 6 * Math.cos(t / 5);
+            if (i % 10 == 0) { System.arraycopy(past, 1, past, 0, 59); past[59] = v[0]; }
+            double[] fd = dev(is, new double[]{acc + rnd.nextGaussian(), turn * v[0] + rnd.nextGaussian(), g + rnd.nextGaussian()}), wd = dev(is, new double[]{0, 0, turn});
+            m.gyro(wd[0], wd[1], wd[2]);
+            m.accel(1.8e12 + t * 1000, t, fd[0], fd[1], fd[2]);
+            if (i % 100 == 99) m.gpsFix(new Fix(1797400000000L + i * 10L, 52.6, 1.3, past[53] + rnd.nextGaussian() * 0.15, null, null, 9, 0.9, t));
+            if (i == 6000) at60 = out.get();
+            if (i > 6000) worst = Math.max(worst, out.get());
+        }
+        check(at60 < 8, "learning forward: right within a minute: " + at60);
+        check(worst < 8 && saves[0] < 20, "learning forward: stays right: " + worst + ", saved " + saves[0] + " times");
     }
 
     static double[][] rot(double a, double b) {

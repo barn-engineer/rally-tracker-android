@@ -23,8 +23,8 @@ import java.util.TimeZone;
  * Calibration learns which way the device is mounted: keep the car still for 3 s (which way is up, and the
  * gyro's zero), then brake firmly in a straight line (which way is forward). It is kept in the settings.
  * With motion_auto it also happens by itself: whenever the GPS says the car is stopped and the device is still,
- * it levels again (so a phone moved in its holder corrects itself), and it learns forward from the GPS: the
- * device's horizontal force while the GPS speed rises or falls on a straight.
+ * it levels again (so a phone moved in its holder corrects itself), and it learns forward from the drive: the
+ * device's horizontal force, against the GPS speed rising and falling and the car turning (gpsFix).
  *
  * The peaks sent to AWS and the events (MotionEvents) use smoothed values (about 0.1 s), not single samples, so
  * vibration and rattles don't count.
@@ -104,9 +104,9 @@ public final class Motion {
     private double iYaw;
     private int iN;
     private Fix prevFix;
-    private final double[] fS = new double[3];
-    private double fW;
-    private int fN;
+    // sums over the fixes: the force (across the ground) times the car's own forward and left, and what their averages need
+    private final double[] fOn = new double[3], fLeft = new double[3], fH = new double[3];
+    private double fHH, fA, fL, fCar, fN;
     private String autoMsg = "";
 
     // is the phone sitting in its holder? Not while it's being handled, or once gravity has moved off the
@@ -255,6 +255,7 @@ public final class Motion {
         if (!mounted) return;
         mounted = false;
         mountMsg = why;
+        resetForward();             // it may go back in its holder another way round
         events.reset();
         Log.i("motion: " + why);
     }
@@ -337,7 +338,7 @@ public final class Motion {
             pendUp = nu;
             pendBias = nb;
             bias = nb;
-            autoMsg = "Levelled: drive on to find forward (speeding up or braking on a straight)";
+            autoMsg = "Levelled: drive on to find forward (braking, speeding up and bends)";
             return;
         }
         double[] up0 = {r[6], r[7], r[8]};
@@ -366,9 +367,8 @@ public final class Motion {
     }
 
     private void resetForward() {
-        fS[0] = fS[1] = fS[2] = 0;
-        fW = 0;
-        fN = 0;
+        for (int i = 0; i < 3; i++) fOn[i] = fLeft[i] = fH[i] = 0;
+        fHH = fA = fL = fCar = fN = 0;
     }
 
     private void setCal(double[] fwd, double[] up1, double[] b, String msg) {
@@ -401,43 +401,59 @@ public final class Motion {
         return out;
     }
 
-    /** Every good GPS fix: the change of speed since the last one, against the force the device felt. */
+    /**
+     * Every good GPS fix: learns which way is forward. The force the device felt since the last fix is matched with what the car did:
+     * its change of speed (forward), and how fast it turned times its speed (to the left). Bends count as well as braking, as there
+     * are many more of them (2.27.3: on a real drive, braking alone took minutes and could stay 20 degrees out).
+     */
     public synchronized void gpsFix(Fix x) {
         events.fix(x);
         Fix p = prevFix;
+        double dt = p == null ? 0 : (x.utcMs - p.utcMs) / 1000.0;
+        if (dt > 0 && dt < 0.9) return;         // a fast GPS: about a second at a time, as its speed is too rough for less
         prevFix = x;
         int n = iN;
-        double[] mean = {iA[0] / Math.max(1, n), iA[1] / Math.max(1, n), iA[2] / Math.max(1, n)};
+        double[] h = {iA[0] / Math.max(1, n), iA[1] / Math.max(1, n), iA[2] / Math.max(1, n)};
         double yaw = iYaw / Math.max(1, n);
         iA[0] = iA[1] = iA[2] = 0;
         iYaw = 0;
         iN = 0;
-        Config c = cfg;
         double[] u = upNow();
-        if (!c.motionAuto || p == null || u == null || n < 5) return;
-        double dt = (x.utcMs - p.utcMs) / 1000.0;
-        if (dt < 0.05 || dt > 2) return;
-        double aGps = (x.speedMs - p.speedMs) / dt;
-        if (Math.abs(aGps) < 1.0 || Math.abs(yaw) > 0.09 || Math.min(x.speedMs, p.speedMs) < 2) return;
-        double along = dot(mean, u);
-        double[] h = {mean[0] - along * u[0], mean[1] - along * u[1], mean[2] - along * u[2]};
-        for (int i = 0; i < 3; i++) fS[i] += h[i] * aGps;
-        fW += Math.sqrt(dot(h, h)) * Math.abs(aGps);
-        fN++;
-        if (fN >= 30) {                      // forget slowly, so a change is followed
-            for (int i = 0; i < 3; i++) fS[i] *= 0.5;
-            fW *= 0.5;
-            fN = 15;
+        if (!cfg.motionAuto || r != null && !mounted || p == null || u == null || n < 5) return;
+        if (dt <= 0 || dt > 2 || Math.min(x.speedMs, p.speedMs) < 2) return;
+        double on = (x.speedMs - p.speedMs) / dt, left = yaw * (x.speedMs + p.speedMs) / 2;
+        if (Math.hypot(on, left) < 0.6) return;
+        double along = dot(h, u);
+        for (int i = 0; i < 3; i++) {
+            h[i] -= along * u[i];
+            fOn[i] += h[i] * on;
+            fLeft[i] += h[i] * left;
+            fH[i] += h[i];
         }
-        double agree = Math.sqrt(dot(fS, fS)) / Math.max(1e-9, fW);
-        if (fN < 5 || agree < 0.8) return;
-        double[] est = unit(fS);
+        fHH += dot(h, h);
+        fA += on;
+        fL += left;
+        fCar += on * on + left * left;
+        fN++;
+        // taken from their averages, so that a phone levelled on a slope doesn't pull it round
+        double[] cl = new double[3], est = new double[3];
+        for (int i = 0; i < 3; i++) cl[i] = fLeft[i] - fH[i] * fL / fN;
+        double[] turned = cross(cl, u);
+        for (int i = 0; i < 3; i++) est[i] = fOn[i] - fH[i] * fA / fN + turned[i];
+        double size = Math.sqrt(dot(est, est)), felt = fHH - dot(fH, fH) / fN, did = fCar - (fA * fA + fL * fL) / fN;
+        double agree = Math.min(1, size / Math.sqrt(Math.max(1e-9, felt * did))), seen = fCar;
+        double unsure = Math.toDegrees(Math.sqrt((1 - agree * agree) / (2 * Math.max(0.01, agree * agree) * fN)));
+        if (fCar > 300) {                       // forget slowly, so a change is followed
+            for (int i = 0; i < 3; i++) { fOn[i] /= 2; fLeft[i] /= 2; fH[i] /= 2; }
+            fHH /= 2; fA /= 2; fL /= 2; fCar /= 2; fN /= 2;
+        }
+        if (size == 0 || agree < 0.6) return;
+        est = unit(est);
         if (r == null) {
-            setCal(est, u, pendBias != null ? pendBias : bias, "Calibrated automatically from the GPS");
-        } else if (fN >= 10) {
-            double[] f0 = {r[0], r[1], r[2]};
-            double ang = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, dot(f0, est)))));
-            if (ang > 15) setCal(est, u, bias, String.format(Locale.ROOT, "Forward corrected by %.0f° from the GPS", ang));
+            if (seen >= 25 && fN >= 5 && unsure < 8) setCal(est, u, pendBias != null ? pendBias : bias, "Calibrated automatically from the GPS");
+        } else if (seen >= 25 && fN >= 10) {
+            double ang = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, dot(new double[]{r[0], r[1], r[2]}, est)))));
+            if (ang > Math.max(4, 3 * unsure)) setCal(est, u, bias, String.format(Locale.ROOT, "Forward corrected by %.0f° from the GPS", ang));
         }
     }
 

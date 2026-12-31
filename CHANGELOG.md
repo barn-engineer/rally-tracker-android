@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.27.3
+
+**Braking and cornering are measured the right way round much sooner, and runs end when the drive does.** Both came from
+looking at a real 15-mile drive.
+
+- **Which way is forward.** The controller works out which way its phone points in the car. It learned that from braking and
+  speeding up only. On the real drive the phone had been put back a quarter turn round, and it took 1½ minutes to notice, then
+  was about 20 degrees out until 9 minutes. It now learns from bends as well. On the same drive it's right in under a minute,
+  and it corrects smaller errors.
+- **Your older runs too.** The Runs page works out braking and cornering again from the raw readings, and says so when that
+  made a difference. For runs you've already downloaded, press **Save this page to use at home** again for the new page. The
+  files themselves aren't changed.
+- **Runs end 5 minutes after you park**, as they should. A parked phone's GPS jumping about kept that drive's run going for
+  another half an hour, as it drifted at up to 10 mph for 8 seconds at a time. To start a run, or keep one going, the car must
+  now do 5 mph for 10 seconds, or 10 mph for 3 seconds (with your own **Moving above** speed, that and twice that). The GPS
+  readings from before a run starts are still kept.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. Tried on the real drive's readings on a computer. **Not yet
+tried in the car.**
+
 ## 2.27.2
 
 **A parked car no longer records runs of nothing.**

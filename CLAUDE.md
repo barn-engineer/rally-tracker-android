@@ -60,7 +60,7 @@ All need Android 11 or newer (`minSdk 30`, the owner's decision, 30 Dec 2026).
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.27.2 it ran **956 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.27.3 it ran **963 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. On the owner's PC they run in
@@ -104,8 +104,9 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - 2.26.0 the gear worked out from rpm and speed (`Gears`): calibrating on a real road, and how quickly and surely it follows
   gear changes, above all with the GPS's speed;
 - 2.26.1 the controller's screen starting again by itself after it freezes or Android closes its page (`MainActivity`);
-- 2.27.0 the Runs page with a real drive's logs (a real phone's 5-minute run, standing still, downloaded and opened: 31 Dec 2026);
-- 2.27.2 a run starting after 3 s of moving, without engine data (`DataLogger.gps`).
+- 2.27.3 in the car: learning which way is forward from bends too (`Motion.gpsFix`), and when a run starts and ends without engine
+  data (`DataLogger.gps`). Both were tried on a computer with the readings of a real 15-mile drive (30 Dec 2026), which showed the
+  faults. The Runs page works with that drive, downloaded from the real phone. It had no engine data.
 
 ## The Runs page (2.27.0)
 
@@ -114,6 +115,8 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - **No `download` attribute on a link to the controller, on any page (2.27.1).** Chrome and Edge then check the car's own certificate
   afresh, refuse it and stop. Send `Content-Disposition` instead. When trying pages in a browser, use https with a self-made
   certificate and go past the warning; don't tell the browser to ignore certificate errors, as that hides this.
+- It works out `long_g` and `lat_g` again from the raw readings (`redirect`, 2.27.3), the same way as `Motion.gpsFix`: change both together.
+  The files keep what the phone worked out at the time, so anything else that reads them (the stage analysis) should do the same.
 - It shows the data only. Comparing runs and advice belong to the paid stage analysis (`docs/ANALYSIS-SPEC.md` in rallydash-cloud).
 - Through the account site it only lists the runs; the controller's own screen can view but not download.
 - The street map is OpenStreetMap's own server: fine for a few users, and it must keep its credit. **Its rules don't allow heavy use: choose another

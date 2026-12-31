@@ -220,7 +220,7 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
       <div class="grid">
         <label>Log <select data-key="log"><option value="running">While the engine runs or the car moves</option><option value="always">Whenever data arrives</option><option value="off">Off</option></select></label>
         <label>Seconds between rows <input data-key="log_every_s" type="number" step="0.1"><small>0 = every reply (10 a second)</small></label>
-        <label>Moving above (mph) <input data-key="log_move_mph" type="number"><small>For 3 seconds, by the GPS, starts a run</small></label>
+        <label>Moving above (mph) <input data-key="log_move_mph" type="number"><small>For 10 seconds, or twice this for 3, starts a run (GPS)</small></label>
         <label>End the run after parked for (s) <input data-key="log_park_s" type="number"></label>
         <label>Keep at most (MB) <input data-key="log_max_mb" type="number"></label>
         <label class="check"><input type="checkbox" data-key="log_raw"> Add the raw bytes to each row</label>

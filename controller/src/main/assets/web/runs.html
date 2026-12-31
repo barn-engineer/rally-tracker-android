@@ -229,6 +229,54 @@ function metres(la1, lo1, la2, lo2) {
   const k = Math.PI / 180, x = (lo2 - lo1) * k * Math.cos((la1 + la2) / 2 * k), y = (la2 - la1) * k;
   return Math.sqrt(x * x + y * y) * 6371000;
 }
+/**
+ * Braking and cornering again, from the raw readings (2.27.3). The phone learns which way is forward as it drives, so the start of a run
+ * can be far out, and older runs were out for longer. Here the whole run is known: for each stretch with the phone in place, the force
+ * it felt is matched with the car's changes of speed (GPS) and its turning, as Motion.gpsFix does. True if that changed much.
+ */
+function redirect(m, t, g) {
+  if (!m.ax || !m.ay || !m.az || !m.long_g || !m.lat_g || !m.yaw_dps || !g) return false;
+  let changed = false;
+  for (let from = 0; from < m.n;) {
+    if (m.mounted && m.mounted[from] === 0) { from++; continue; }
+    let to = from; const up = [0, 0, 0];
+    while (to < m.n && !(m.mounted && m.mounted[to] === 0)) { up[0] += m.ax[to]; up[1] += m.ay[to]; up[2] += m.az[to]; to++; }
+    const k = Math.hypot(...up), u = up.map(x => x / k), on = [0, 0, 0], left = [0, 0, 0], H = [0, 0, 0];
+    let hh = 0, a = 0, l = 0, car = 0, n = 0, was = -1;
+    for (let i = at(g.t, t[from]); i < g.t.length && g.t[i] <= t[to - 1]; i++) {
+      const dt = was < 0 ? 0 : g.t[i] - g.t[was];
+      if (dt > 0 && dt < .9) continue;
+      const p = was; was = i;
+      if (p < 0 || dt > 2.5) continue;
+      const v0 = g.v[p] * .44704, v1 = g.v[i] * .44704, x = at(t, g.t[p]), y = at(t, g.t[i]);
+      if (!(Math.min(v0, v1) >= 2) || y - x < 5) continue;
+      const h = [0, 0, 0]; let yaw = 0;
+      for (let j = x; j < y; j++) { h[0] += m.ax[j]; h[1] += m.ay[j]; h[2] += m.az[j]; yaw += m.yaw_dps[j]; }
+      const go = (v1 - v0) / dt, side = yaw / (y - x) * Math.PI / 180 * (v0 + v1) / 2;
+      if (!(Math.hypot(go, side) >= .6)) continue;
+      const along = (h[0] * u[0] + h[1] * u[1] + h[2] * u[2]) / (y - x);
+      for (let j = 0; j < 3; j++) { h[j] = h[j] / (y - x) - along * u[j]; on[j] += h[j] * go; left[j] += h[j] * side; H[j] += h[j]; hh += h[j] * h[j]; }
+      a += go; l += side; car += go * go + side * side; n++;
+    }
+    if (n >= 20 && car >= 100) {
+      const c = left.map((x, j) => x - H[j] * l / n), f = [c[1] * u[2] - c[2] * u[1], c[2] * u[0] - c[0] * u[2], c[0] * u[1] - c[1] * u[0]].map((x, j) => x + on[j] - H[j] * a / n);
+      const s = Math.hypot(...f), agree = s / Math.sqrt((hh - H.reduce((q, x) => q + x * x, 0) / n) * (car - (a * a + l * l) / n));
+      if (agree >= .6) {
+        const F = f.map(x => x / s / 9.80665), L = [u[1] * F[2] - u[2] * F[1], u[2] * F[0] - u[0] * F[2], u[0] * F[1] - u[1] * F[0]];
+        let off = 0, most = 0, w = 0;
+        for (let j = from; j < to; j++) {
+          const x = m.ax[j] * F[0] + m.ay[j] * F[1] + m.az[j] * F[2], y = m.ax[j] * L[0] + m.ay[j] * L[1] + m.az[j] * L[2];
+          // how different, over about 2 s, whatever the sampling
+          w += ((x - m.long_g[j]) - w) * .005 || 0; most = Math.max(most, Math.abs(w)); off++;
+          m.long_g[j] = x; m.lat_g[j] = y;
+        }
+        if (off && most > .05) changed = true;
+      }
+    }
+    from = to;
+  }
+  return changed;
+}
 let R = null;       // the run being looked at: {name, t0, t1, gps, series, stages}
 /** Works out what is drawn from the files read so far. All times become seconds from the start of the run. */
 function build(name, d) {
@@ -263,10 +311,12 @@ function build(name, d) {
         m.long_g[i] = m.lat_g[i] = m.vert_g[i] = m.yaw_dps[i] = NaN;
         if (i && t[i] - t[i - 1] < 1) m.gone = (m.gone || 0) + t[i] - t[i - 1];
       }
+      if (r.gps) m.again = redirect(m, t, {t: r.gps.t, v: r.series.speed.v});
       m.done = {long: smooth(t, m.long_g, .25), lat: smooth(t, m.lat_g, .25), yaw: smooth(t, m.yaw_dps, .25)};
       m.any = m.done.long.some(x => x === x);
     }
     r.out = m.gone || 0;
+    r.again = !!m.again;
     r.blank = !m.any;
     if (m.any) {
       r.series.long = {t, v: m.done.long}; r.series.lat = {t, v: m.done.lat};
@@ -631,7 +681,7 @@ new ResizeObserver(() => { if (R) requestAnimationFrame(() => draw(false)); }).o
 const WANT = {
   gps: ['t_ms', 'lat', 'long', 'speed_mph', 'used'],
   engine: ['t_ms', 'rpm', 'tps_pct', 'speed'],
-  motion: ['t_ms', 'long_g', 'lat_g', 'vert_g', 'yaw_dps', 'mounted']
+  motion: ['t_ms', 'long_g', 'lat_g', 'vert_g', 'yaw_dps', 'mounted', 'ax', 'ay', 'az']
 };
 const WORD = {gps: 'GPS', engine: 'engine', motion: 'motion', stage: 'stage'};
 let turn = 0, stop = null;
@@ -683,6 +733,7 @@ async function show(name, src, extra) {
     if (!src.motion) notes.push('This run has no motion file.');
     else if (R.blank && d.motion) notes.push('The motion sensors hadn\'t learned which way the car faces (or the phone was out of place), so there is no braking or cornering to show.');
     else if (R.out > 1) notes.push('The phone was moved or handled for ' + clock(R.out) + ' of this run. Its motion readings are left out there.');
+    if (R.again) notes.push('During this run the phone had the car\'s forward direction wrong, so braking and cornering have been worked out again here.');
   }
   $('vnote').textContent = notes.join(' '); $('vbad').textContent = trouble.join(' ');
 }

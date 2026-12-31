@@ -136,26 +136,35 @@ public final class DataLogger {
     }
 
     /** How long the GPS must say the car is moving before that starts a run. */
-    static final double MOVE_HOLD_S = 3;
-    private double tFast = -1;                              // moving since then, with no run yet; -1 if not
+    static final double MOVE_HOLD_S = 10, QUICK_HOLD_S = 3;
+    private double tQuick = -1, tLastFix = -1e9;            // at twice that speed since then; the last good fix
+    private double tFast = -1;                              // going that fast since then; -1 if not
     private final List<String> early = new ArrayList<>();   // the fixes since then, for the run's file if it starts
 
     /**
-     * Every GPS fix, and whether it was good enough to use. Starts a run when the car has been moving for 3 s: a parked phone's
-     * GPS can jump past log_move_mph for a moment, and each jump used to make a 5-minute run of nothing (2.27.2).
+     * Every GPS fix, and whether it was good enough to use. Starts a run when the car has been moving for 10 s, or for 3 s at
+     * twice log_move_mph: a parked phone's GPS can jump past log_move_mph, and each jump used to make a 5-minute run of nothing
+     * (2.27.2). A real one drifted at 5 to 10 mph for 8 s in a row (2.27.3).
      */
     public synchronized void gps(Fix x, boolean used, double now) {
         Config c = cfg;
         if (c.log.equals("off") || x == null) return;
         tLastData = now;
-        if (used && x.speedMph() >= c.logMoveMph) tLastMove = now;
+        // moving, once it's held: also what keeps a run going, or a parked phone's GPS would keep one going for hours (2.27.3)
+        if (used) {
+            if (x.speedMph() < c.logMoveMph || now - tLastFix > 5) notMoving();     // or no GPS for a while: count again
+            if (x.speedMph() >= c.logMoveMph && tFast < 0) tFast = now;
+            if (x.speedMph() < 2 * c.logMoveMph) tQuick = -1;
+            else if (tQuick < 0) tQuick = now;
+            tLastFix = now;
+        }
+        boolean moving = tFast >= 0 && now - tFast >= MOVE_HOLD_S || tQuick >= 0 && now - tQuick >= QUICK_HOLD_S;
+        if (moving) tLastMove = now;
         long ms = System.currentTimeMillis();
         if (run == null) {
             if (!c.log.equals("always")) {
-                if (!used) return;                          // a poor fix says nothing either way
-                if (x.speedMph() < c.logMoveMph) { notMoving(); return; }
-                if (tFast < 0) tFast = now;
-                if (now - tFast < MOVE_HOLD_S) {
+                if (!used || tFast < 0) return;             // a poor fix says nothing either way
+                if (!moving) {
                     if (early.size() < 100) early.add(row(x, true, ms));
                     return;
                 }
@@ -172,7 +181,7 @@ public final class DataLogger {
                 gpath = p;
                 grows = early.size();
             }
-            notMoving();                                    // in the file now, or the engine started the run
+            early.clear();                                  // in the file now
             gf.write(row(x, used, ms));
             grows++;
         } catch (IOException ex) {
@@ -183,7 +192,7 @@ public final class DataLogger {
     }
 
     private void notMoving() {
-        tFast = -1;
+        tFast = tQuick = -1;
         early.clear();
     }
 
