@@ -135,7 +135,7 @@ public final class Http extends Thread {
     private final int port;
     private final Handler handler;
     private final String name;
-    private ServerSocket server;
+    private volatile ServerSocket server;
     private volatile boolean stopping;
     private volatile javax.net.ssl.SSLContext tls;
 
@@ -175,17 +175,45 @@ public final class Http extends Thread {
 
     @Override
     public void run() {
+        int failed = 0;
         while (!stopping) {
             final Socket c;
             try {
                 c = server.accept();
             } catch (IOException e) {
-                if (!stopping) Log.w(name + ": accept failed: " + e.getMessage());
-                return;
+                // 2.26.1: too many connections at once, say. It used to give up here, and no page answered until the app was restarted
+                if (stopping) return;
+                if (failed++ == 0) trouble.accept("The " + name + " web server had an error, and is trying again: " + e.getMessage());
+                try { Thread.sleep(500); } catch (InterruptedException x) { return; }
+                if (server.isClosed()) reopen();
+                continue;
             }
-            Thread t = new Thread(() -> serve(c), name + "-conn");
-            t.setDaemon(true);
-            t.start();
+            if (failed > 0) trouble.accept("The " + name + " web server is working again");
+            failed = 0;
+            try {
+                Thread t = new Thread(() -> serve(c), name + "-conn");
+                t.setDaemon(true);
+                t.start();
+            } catch (OutOfMemoryError e) {          // no room for another thread: turn this one away, not the whole server
+                try { c.close(); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    private volatile java.util.function.Consumer<String> trouble = Log::w;
+
+    /** Told, in words, when the server has an error and when it's working again. */
+    public void onTrouble(java.util.function.Consumer<String> t) { trouble = t; }
+
+    private void reopen() {
+        try {
+            ServerSocket s = new ServerSocket();
+            s.setReuseAddress(true);
+            s.bind(new InetSocketAddress(server.getLocalPort()));
+            server = s;
+            if (stopping) s.close();
+        } catch (IOException e) {
+            Log.w(name + ": cannot open the port again yet: " + e.getMessage());
         }
     }
 

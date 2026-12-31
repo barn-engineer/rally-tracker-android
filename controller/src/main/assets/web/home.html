@@ -242,11 +242,18 @@ label.check input { width: 28px; height: 28px; min-height: 0; accent-color: var(
 const $ = id => document.getElementById(id);
 let H = null, OPENED = false;
 
+/** 2.26.1: an answer that never comes mustn't leave the page waiting for ever (an older Android has no AbortSignal.timeout). */
+async function ask(path, ms, o) {
+  const a = new AbortController(), t = setTimeout(() => a.abort(), ms);
+  try {
+    const r = await fetch(path, Object.assign({ signal: a.signal }, o));
+    return { ok: r.ok, body: await r.json().catch(e => { if (a.signal.aborted) throw e; return null; }) };
+  } finally { clearTimeout(t); }
+}
 async function post(path, body) {
   try {
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-    const j = await r.json().catch(() => ({}));
-    return Object.assign({ ok: r.ok }, j);
+    const r = await ask(path, 90000, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    return Object.assign({ ok: r.ok }, r.body || {});
   } catch (_) { return { ok: false, message: 'No answer' }; }
 }
 
@@ -287,7 +294,9 @@ let TIMER = 0, FAILS = 0;
 async function load() {
   clearTimeout(TIMER);          // pressing a button asks at once: still only one timer
   try {
-    H = await (await fetch('/api/home', { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined })).json();
+    const r = await ask('/api/home', 6000, { cache: 'no-store' });
+    if (!r.ok || !r.body) throw new Error('no answer');
+    H = r.body;
     FAILS = 0;
   } catch (_) { FAILS++; }
   // an old answer mustn't go on saying the car is being tracked

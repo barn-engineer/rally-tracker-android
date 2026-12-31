@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.26.1
+
+**Fixed: the controller could stop tracking once the car was parked.**
+
+- After 5 minutes parked with the engine off, the run's logs are closed. Two parts of the app could then wait for each other
+  for ever: the logging and the motion sensors. The app looked as if it was running, but **GPS and tracking had stopped, and
+  the controller's screen didn't answer**, until the app was closed and opened again. It didn't happen every time.
+- Settings changes can no longer hold up tracking or the screens either.
+
+**The controller looks after itself better:**
+
+- **If its screen freezes, or Android closes it to save memory, it starts again by itself** in under a minute. Tracking isn't
+  touched. Before, Android closing the screen's page closed the whole app.
+- **If the web server that the tablets use has an error, it carries on.** Before, it stopped until the app was restarted.
+- **A history of troubles**, kept when the app closes: gaps in tracking, restarts, and anything stuck. It's at the bottom of
+  Settings (*History*), and in `app-health.txt` next to the logs.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. The parking fault was made to happen on a computer, and
+doesn't now. **The screen starting itself again hasn't been tried on a real phone yet.**
+
 ## 2.26.0
 
 **The gear on the dashboard, for a car whose ECU doesn't say which gear it's in.**

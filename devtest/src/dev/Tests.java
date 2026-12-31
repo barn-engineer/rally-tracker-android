@@ -77,6 +77,8 @@ public final class Tests {
         gears();
         gearsEndToEnd();
         runLogs();
+        parkedKeepsGoing();
+        keepsAnswering();
         batching();
         events();
         autoCal();
@@ -978,6 +980,118 @@ public final class Tests {
         Map<String, String> s = Certs.parseSecrets(h);
         check("veh-3f9c".equals(s.get("thing")) && "veh-3f9c".equals(s.get("client_id")) && "RALLY/LOC/veh-3f9c".equals(s.get("topic"))
                 && "Micra K11".equals(s.get("vehicle_name")), "Secrets.h extras: " + s);
+    }
+
+    /**
+     * 2.26.1: parking ends the run, and mustn't stop anything else. The logger, ending it, waited for the motion sensors, and
+     * they waited for the logger: GPS, tracking and the controller's screen then stopped for good.
+     */
+    static void parkedKeepsGoing() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("parked").toFile();
+        java.nio.file.Files.write(new File(dir, "settings.json").toPath(), ("{\"dash_port\": 48184, \"trip_port\": 48194, \"link\": \"off\","
+                + " \"tracker\": true, \"gps_source\": \"tablet\", \"log_park_s\": 10, \"log_stop_after_s\": 1}").getBytes(StandardCharsets.UTF_8));
+        Engine e = controller(dir);
+        final boolean[] on = {true};
+        final java.util.concurrent.atomic.AtomicLong fixes = new java.util.concurrent.atomic.AtomicLong(), answers = new java.util.concurrent.atomic.AtomicLong();
+        final String[] run = {null, null};
+        Thread sensors = new Thread(() -> {
+            while (on[0]) {
+                synchronized (e.motion()) {           // held a little longer than on a phone, so that it's caught every time
+                    e.motion().accel(System.currentTimeMillis(), Mono.now(), 0, 0, 9.81);
+                    try { Thread.sleep(3); } catch (InterruptedException x) { return; }
+                    e.motion().accel(System.currentTimeMillis(), Mono.now(), 0, 0, 9.81);
+                }
+                try { Thread.sleep(1); } catch (InterruptedException x) { return; }
+            }
+        });
+        Thread gps = new Thread(() -> {
+            double lat = 52.34;
+            for (int i = 0; on[0]; i++) {
+                boolean moving = i < 20;
+                if (moving) lat += 1e-5;
+                e.onFix(new Fix(System.currentTimeMillis(), lat, 1.67, moving ? 10 : 0, 0.0, 30.0, 9, 0.9));
+                fixes.incrementAndGet();
+                try { Thread.sleep(100); } catch (InterruptedException x) { return; }
+            }
+        });
+        Thread page = new Thread(() -> {
+            while (on[0]) {
+                Object r = ((Map<?, ?>) e.status().get("log")).get("run");
+                if (r != null) run[0] = r.toString();
+                else if (run[0] != null) run[1] = "ended";
+                answers.incrementAndGet();
+                try { Thread.sleep(100); } catch (InterruptedException x) { return; }
+            }
+        });
+        for (Thread t : new Thread[]{sensors, gps, page}) { t.setDaemon(true); t.start(); }
+        // the run ends after 10 s parked, looked at every 2 s
+        for (int i = 0; i < 160 && run[1] == null; i++) Thread.sleep(100);
+        Thread.sleep(500);
+        long f = fixes.get(), n = answers.get();
+        Thread.sleep(1500);
+        long[] stuck = java.lang.management.ManagementFactory.getThreadMXBean().findDeadlockedThreads();
+        check(run[0] != null, "parked: a run started");
+        check(stuck == null, "parked: nothing waits for itself for ever: " + (stuck == null ? 0 : stuck.length) + " threads stuck");
+        check(fixes.get() > f + 5, "parked: GPS fixes are still taken after the run ends (" + (fixes.get() - f) + ")");
+        check(answers.get() > n + 5 && run[1] != null, "parked: the screen is still answered (" + (answers.get() - n) + ")");
+        on[0] = false;
+        if (stuck == null) e.stop();
+    }
+
+    /** 2.26.1: the web server carries on after an error, and the history of troubles notes gaps and anything stuck. */
+    static void keepsAnswering() throws Exception {
+        Http h = new Http("again-test", 0, (q, r) -> r.json(200, Json.obj("ok", true)));
+        List<String> said = Collections.synchronizedList(new ArrayList<>());
+        h.onTrouble(said::add);
+        h.bindAndStart();
+        int port = h.port();
+        java.lang.reflect.Field f = Http.class.getDeclaredField("server");
+        f.setAccessible(true);
+        ((java.net.ServerSocket) f.get(h)).close();         // as if Android had taken it away
+        String got = null;
+        for (int i = 0; i < 50 && got == null; i++) {
+            Thread.sleep(100);
+            try (java.io.InputStream in = new java.net.URL("http://127.0.0.1:" + port + "/").openStream()) {
+                byte[] b = new byte[100];
+                got = new String(b, 0, Math.max(0, in.read(b)), StandardCharsets.UTF_8);
+            } catch (IOException ignored) { }
+        }
+        h.shutdown();
+        check(got != null && got.contains("true"), "web server: answers again after an error: " + got);
+        check(said.size() == 2 && said.get(1).contains("working again"), "web server: and says so " + said);
+
+        File dir = java.nio.file.Files.createTempDirectory("health").toFile();
+        String[] state = {"sending"};
+        Object lock = new Object();
+        java.lang.reflect.Field[] times = {Health.class.getDeclaredField("EVERY_S"), Health.class.getDeclaredField("GAP_S"), Health.class.getDeclaredField("STUCK_S")};
+        double[] was = new double[3], quick = {0.05, 0.4, 0.4};
+        for (int i = 0; i < 3; i++) { times[i].setAccessible(true); was[i] = times[i].getDouble(null); times[i].setDouble(null, quick[i]); }
+        Health t = new Health(dir, () -> state[0], () -> { synchronized (lock) { state.clone(); } });
+        try {
+            t.start();
+            Thread.sleep(700);
+            check(t.text().isEmpty(), "health: nothing wrong, nothing noted: " + t.text());
+            state[0] = "off";
+            Thread.sleep(700);
+            check(t.text().isEmpty(), "health: tracking switched off isn't trouble: " + t.text());
+            state[0] = "offline";
+            Thread.sleep(900);
+            state[0] = "sending";
+            Thread.sleep(300);
+            String x = t.text();
+            check(x.split("\n").length == 2 && x.contains("not connected to RallyDash") && x.contains("sent again"), "health: a gap, noted once, and its end: " + x);
+            synchronized (lock) { Thread.sleep(1000); }
+            Thread.sleep(300);
+            x = t.text();
+            check(x.contains("STUCK") && x.contains("health-probe waits at Tests.java") && x.contains("No longer stuck"), "health: what is stuck, and where: " + x);
+            StringBuilder big = new StringBuilder();
+            for (int i = 0; i < 100; i++) big.append("0123456789");
+            for (int i = 0; i < 150; i++) t.add(i + " " + big);
+            check(new File(dir, "app-health.txt").length() < 70000 && t.text().contains("149 0123"), "health: kept short, newest kept");
+        } finally {
+            t.shutdown();
+            for (int i = 0; i < 3; i++) times[i].setDouble(null, was[i]);
+        }
     }
 
     /** A run starts when the car moves with no engine data; the GPS log; the run ends once parked. */

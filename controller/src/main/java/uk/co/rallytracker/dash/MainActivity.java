@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -19,10 +20,12 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
+import android.webkit.WebViewRenderProcess;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -66,6 +69,11 @@ public class MainActivity extends Activity {
             notTheController();
             return;
         }
+        buildWeb();
+        askThenStart();
+    }
+
+    private void buildWeb() {
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         WebSettings s = web.getSettings();
@@ -83,13 +91,84 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 // the pages are not up yet (the app is starting): try again shortly
-                if (r.isForMainFrame()) handler.postDelayed(() -> v.loadUrl(HOME), 700);
+                if (r.isForMainFrame()) handler.postDelayed(() -> { if (v == web) v.loadUrl(HOME); }, 700);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                // the page runs in a process of its own. Without this, Android closes the whole app with it, tracking and all (2.26.1)
+                note(d.didCrash() ? "The screen's page crashed: starting it again" : "The screen's page was closed by Android or had frozen: starting it again");
+                if (v == web) {
+                    web = null;
+                    setContentView(new View(MainActivity.this));
+                    if (front) handler.postDelayed(MainActivity.this::again, 1000);      // else when it's next looked at
+                }
+                v.destroy();
+                return true;
             }
         });
         // its own pages (127.0.0.1 only) may ask it to install its own update, which the controller keeps
         web.addJavascriptInterface(new Bridge(), "RallyDashController");
         setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        askThenStart();
+    }
+
+    // ------------------------------------------------------------------ 2.26.1: a page that has frozen is started again
+    private static final long LOOK_MS = 5000, FROZEN_MS = 20000;
+    private boolean front, focus, shown;
+    private long answeredAt, lookedAt;
+
+    /** The page again, after it was closed. The work is done by RallyService, which isn't touched. */
+    private void again() {
+        if (web != null || !shown || !front) return;
+        buildWeb();
+        answeredAt = SystemClock.elapsedRealtime();
+        web.loadUrl(HOME);
+    }
+
+    /** Asks the page something every 5 s. Not while a question box is open (it has the focus): the page can't answer then. */
+    private final Runnable look = new Runnable() {
+        @Override
+        public void run() {
+            if (!front) return;
+            long now = SystemClock.elapsedRealtime();
+            // this activity itself was held up: that says nothing about the page
+            if (web == null || !focus || now - lookedAt > 2 * LOOK_MS) answeredAt = now;
+            lookedAt = now;
+            if (web != null && focus) {
+                if (now - answeredAt > FROZEN_MS) {
+                    answeredAt = now;
+                    note("The screen's page didn't answer for " + FROZEN_MS / 1000 + " seconds: closing it");
+                    WebViewRenderProcess p = web.getWebViewRenderProcess();
+                    if (p != null) p.terminate();          // then onRenderProcessGone
+                } else {
+                    web.evaluateJavascript("1", x -> answeredAt = SystemClock.elapsedRealtime());
+                }
+            }
+            handler.postDelayed(this, LOOK_MS);
+        }
+    };
+
+    private static void note(String what) {
+        uk.co.rallytracker.dash.core.Engine e = RallyService.engine();
+        if (e != null) new Thread(() -> e.health().add(what), "health-note").start();       // not storage on the screen's thread
+        else uk.co.rallytracker.dash.core.Log.w(what);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        front = true;
+        answeredAt = lookedAt = SystemClock.elapsedRealtime();
+        handler.removeCallbacks(look);
+        handler.postDelayed(look, LOOK_MS);
+        again();
+    }
+
+    @Override
+    protected void onPause() {
+        front = false;
+        handler.removeCallbacks(look);
+        super.onPause();
     }
 
     /*
@@ -179,7 +258,8 @@ public class MainActivity extends Activity {
 
     private void startAndShow() {
         RallyService.start(this);
-        handler.postDelayed(() -> web.loadUrl(HOME), RallyService.engine() == null ? 600 : 0);
+        shown = true;
+        handler.postDelayed(() -> { if (web != null) web.loadUrl(HOME); }, RallyService.engine() == null ? 600 : 0);
     }
 
     /** What the controller's own screen can ask of this activity. */
@@ -262,9 +342,11 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ the window
     @Override
-    public void onWindowFocusChanged(boolean focus) {
-        super.onWindowFocusChanged(focus);
-        if (focus) fullScreen();
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        focus = has;
+        answeredAt = SystemClock.elapsedRealtime();
+        if (has) fullScreen();
     }
 
     @SuppressWarnings("deprecation")

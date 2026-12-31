@@ -47,7 +47,7 @@ public final class DataLogger {
     private int rows;
     private double tOpen, tLastRow, tLastRun, tLastAdd, tFlush, retryT;
     // the run: its date and time, and when the engine last ran, the car last moved, and any data last came
-    private String run;
+    private volatile String run;
     private double tRunStart, tLastMove = -1e9, tLastData = -1e9;
     private BufferedWriter gf;
     private File gpath;
@@ -62,8 +62,11 @@ public final class DataLogger {
 
     public File dir() { return dir; }
 
-    /** The run's date and time ("20261214-230344"), or null when not logging. */
-    public synchronized String currentStamp() {
+    /**
+     * The run's date and time ("20261214-230344"), or null when not logging. Never waits: the motion sensors ask 100 times a
+     * second, holding what the end of a run may be waiting for (2.26.1).
+     */
+    public String currentStamp() {
         return run;
     }
 
@@ -101,7 +104,7 @@ public final class DataLogger {
         return true;
     }
 
-    /** Told when a run ends, with why. */
+    /** Told when a run ends, with why. Called while the logger is busy: do any work on another thread (2.26.1). */
     public interface RunEnded { void ended(String why); }
 
     private volatile RunEnded onEnd;

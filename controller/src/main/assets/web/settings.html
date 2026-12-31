@@ -432,6 +432,9 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
 
 <h2 class="section">Live log</h2>
 <div class="term" id="term" role="log" aria-live="off"></div>
+<!-- 2.26.1: kept when the app closes, unlike the live log -->
+<details class="adv" id="health"><summary>History: stops, gaps in tracking, and restarts</summary>
+  <pre id="healthText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
 </div>
 
 <dialog id="pindlg">
@@ -908,6 +911,15 @@ if (window.RallyDashApp) {
     document.querySelector('header nav').prepend(back);
   }
 }
+
+$('health').ontoggle = async () => {
+  if (!$('health').open) return;
+  $('healthText').textContent = 'Loading\u2026';
+  try {
+    const t = (await (await fetch('api/health', { cache: 'no-store' })).json()).text;
+    $('healthText').textContent = t || 'Nothing yet.';
+  } catch (_) { $('healthText').textContent = 'No answer from the controller. Close this and open it to try again.'; }
+};
 
 // ------------------------------------------------------------ the live log
 async function logs() {

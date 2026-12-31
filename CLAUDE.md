@@ -60,7 +60,7 @@ All need Android 11 or newer (`minSdk 30`, the owner's decision, 30 Dec 2026).
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.26.0 it ran **934 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.26.1 it ran **945 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. On the owner's PC they run in
@@ -102,7 +102,17 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
   controller's own pages (`MainActivity` had no `WebChromeClient`, so Android never showed them and answered no);
 - 2.25.0 the controller's Shut down button, and the notification's Stop: that each closes the app, clears the notification and starts cleanly again;
 - 2.26.0 the gear worked out from rpm and speed (`Gears`): calibrating on a real road, and how quickly and surely it follows
-  gear changes, above all with the GPS's speed.
+  gear changes, above all with the GPS's speed;
+- 2.26.1 the controller's screen starting again by itself after it freezes or Android closes its page (`MainActivity`).
+
+## Locks (2.26.1)
+
+GPS, tracking and the screens stopped for good because two locks waited for each other. So:
+- Never call out (a listener, a saver, `sessionEnd`) while holding a lock of `DataLogger`, `Motion`, `Gears` or `Trip`: use
+  another thread.
+- What the tracking messages and `dashSnapshot` need must not take the `Engine`'s own lock: a settings change holds it while it
+  takes the others'.
+- `Health` (`app-health.txt`) notes what is stuck and where. Look there first when a car "froze".
 
 ## CAN bus (2.23.0)
 

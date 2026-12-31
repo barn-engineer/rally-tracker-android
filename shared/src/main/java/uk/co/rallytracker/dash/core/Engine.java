@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.26.0";
+    public static final String VERSION = "2.26.1";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -50,6 +50,9 @@ public final class Engine {
     /** This controller's key fingerprint (what the apps remember when they pair), or null without https. */
     public String tlsPin() { return tls == null ? null : tls.pin(); }
     private Thread ticker;
+    private Health health;
+    /** The history of the app's own troubles (2.26.1). */
+    public Health health() { return health; }
     private volatile boolean stopping;
     private volatile Fix lastFix;
     private volatile String gpsState = "waiting", gpsMessage = "Waiting for GPS";
@@ -58,12 +61,19 @@ public final class Engine {
 
     /** While there is no admin PIN: a 6-digit code shown on the controller's screen, typed in on the laptop that sets it up. */
     private String setupCode;
+    /**
+     * 2.26.1: these have locks of their own, not the engine's, which a settings change holds while it changes everything else:
+     * the screens and the tracking messages must never have to wait for that.
+     */
+    private final Object setupLock = new Object(), revLock = new Object(), batteryLock = new Object();
 
     /** The setup code, made the first time it's asked for; null once the admin PIN is set. */
-    public synchronized String setupCode() {
-        if (!cfg.adminPin.isEmpty()) return setupCode = null;
-        if (setupCode == null) setupCode = String.format(Locale.ROOT, "%06d", new java.security.SecureRandom().nextInt(1000000));
-        return setupCode;
+    public String setupCode() {
+        synchronized (setupLock) {
+            if (!cfg.adminPin.isEmpty()) return setupCode = null;
+            if (setupCode == null) setupCode = String.format(Locale.ROOT, "%06d", new java.security.SecureRandom().nextInt(1000000));
+            return setupCode;
+        }
     }
     final Layouts layouts;
     final Remote remote;
@@ -118,10 +128,13 @@ public final class Engine {
             return all.isEmpty() ? null : all;
         });
         tracker.setDash(this::dashLayout);
+        health = new Health(pf.logDir(), () -> String.valueOf(tracker.positionStatus(gpsFresh()).get("state")), this::dashSnapshot);
         motion.events().setEngine(this::engineState);
         logger.setOnEnd(why -> {
             // the run ended by itself once parked: say so, so the silence is known to be deliberate
-            if (why.startsWith("engine stopped and parked")) sessionEnd("parked");
+            // On its own thread (2.26.1): the message needs the motion sensors' peaks, and the logger is held here. Each waited
+            // for the other, and GPS, tracking and the screens stopped until the app was closed.
+            if (why.startsWith("engine stopped and parked")) new Thread(() -> sessionEnd("parked"), "run-ended").start();
         });
         // an OBD-II or CAN car's readings go to AWS as readable fields (a Speeduino's go as the ecu bytes)
         tracker.setLive(() -> {
@@ -238,6 +251,7 @@ public final class Engine {
             Log.e("https not available (" + e.getMessage() + "): pages are plain http");
         }
         for (Http h : new Http[]{dashHttp, tripHttp}) {
+            h.onTrouble(health::add);
             try {
                 h.bindAndStart();
             } catch (IOException e) {
@@ -249,6 +263,8 @@ public final class Engine {
         ticker = new Thread(this::tick, "tick");
         ticker.setDaemon(true);
         ticker.start();
+        health.add("RallyDash " + VERSION + " started");
+        health.start();
     }
 
     /** Which kind of link the settings ask for: obd, can, or speeduino (which also does "off"). */
@@ -674,7 +690,7 @@ public final class Engine {
         e.put("type", "admin_pin");
         e.put("ms", String.valueOf(System.currentTimeMillis()));
         e.put("how", how);
-        synchronized (this) {
+        synchronized (crewQueue) {
             if (crewQueue.size() < 50) crewQueue.add(e);
         }
         return code;
@@ -966,7 +982,7 @@ public final class Engine {
     List<Map<String, Object>> batteries() {
         List<Map<String, Object>> found = new ArrayList<>();
         Map<String, Object> own;
-        synchronized (this) {
+        synchronized (batteryLock) {
             // the dashboard asks many times a second: no need to ask Android each time
             if (ownBatteryT < 0 || Mono.now() - ownBatteryT > 10) {
                 ownBattery = pf.battery();
@@ -1092,11 +1108,13 @@ public final class Engine {
     private final List<Map<String, String>> crewQueue = new ArrayList<>();
     private volatile Map<String, Object> lastCrew;
 
-    private synchronized List<Map<String, String>> takeCrew() {
-        if (crewQueue.isEmpty()) return null;
-        List<Map<String, String>> r = new ArrayList<>(crewQueue);
-        crewQueue.clear();
-        return r;
+    private List<Map<String, String>> takeCrew() {
+        synchronized (crewQueue) {
+            if (crewQueue.isEmpty()) return null;
+            List<Map<String, String>> r = new ArrayList<>(crewQueue);
+            crewQueue.clear();
+            return r;
+        }
     }
 
     /**
@@ -1126,7 +1144,7 @@ public final class Engine {
             e.put("long", String.format(Locale.ROOT, "%.6f", f.lon));
             e.put("fix_age_s", String.valueOf(Math.max(0, Math.round(Mono.now() - f.mono))));
         }
-        synchronized (this) {
+        synchronized (crewQueue) {
             if (crewQueue.size() < 50) crewQueue.add(e);
         }
         if (code.equals("stopped_ok") || code.equals("mechanical") || code.equals("retired") || code.equals("clear")) {
@@ -1163,7 +1181,9 @@ public final class Engine {
             sessionEnd("app_closed");
             tracker.waitSent(3000);
         }
+        if (!stopping) health.add("RallyDash closed");
         stopping = true;
+        health.shutdown();
         if (link != null) link.shutdown();
         if (extGps != null) extGps.shutdown();
         if (simDrive != null) simDrive.shutdown();
@@ -1387,15 +1407,17 @@ public final class Engine {
     private String rev;
 
     /** Changes when a dashboard setting changes: the dashboards reload. */
-    private synchronized String dashRev(Config c) {
-        if (c != revOf) {
-            Map<String, Object> m = new java.util.LinkedHashMap<>(c.dashPublic(""));
-            m.remove("theme");
-            m.put("afr", Arrays.asList(c.afrLean, c.afrLeanTps, c.afrLeanRpm, c.launchByte, c.squirts));
-            rev = Integer.toHexString(Json.write(m).hashCode());
-            revOf = c;
+    private String dashRev(Config c) {
+        synchronized (revLock) {
+            if (c != revOf) {
+                Map<String, Object> m = new java.util.LinkedHashMap<>(c.dashPublic(""));
+                m.remove("theme");
+                m.put("afr", Arrays.asList(c.afrLean, c.afrLeanTps, c.afrLeanRpm, c.launchByte, c.squirts));
+                rev = Integer.toHexString(Json.write(m).hashCode());
+                revOf = c;
+            }
+            return rev;
         }
-        return rev;
     }
 
     /** The dashboard's layout for AWS (field dash): what a web view needs to draw the same dash. */
@@ -1674,6 +1696,7 @@ public final class Engine {
                     answer(req, res, Log.since(after));
                     return;
                 }
+                case "/api/health": res.json(200, Json.obj("text", health.text())); return;
                 case "/api/can": res.json(200, CanMap.describe()); return;
                 case "/api/devices":
                     res.json(200, Json.obj("bluetooth", pf.btDevices(), "usb", pf.usbDevices(),
