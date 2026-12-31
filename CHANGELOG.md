@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.27.1
+
+**Fixed: Download run stopped straight away with "Check internet connection".**
+
+- It wasn't your internet. The controller has its own certificate, which the browser warns you about once. The way the
+  download links were written made the browser check it again, refuse it, and stop before anything was sent. The links on
+  the Runs page are now plain ones, which use the connection you've already accepted.
+- The same fault is fixed in **Save this page to use at home**, the separate files on the Runs page, and **Download CSV** on
+  the trip meter.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. The fault and the fix were both tried in a browser on a
+computer, with a certificate like the controller's.
+
 ## 2.27.0
 
 **See your runs on a map, and download each one in one go.** There's a new Runs page. In a laptop's browser on the car's

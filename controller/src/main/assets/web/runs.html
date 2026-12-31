@@ -68,7 +68,7 @@ input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--ink); }
   <p class="note" id="lnote"></p>
   <div class="row" id="tools">
     <label class="btn" id="openlab" tabindex="0" role="button">Open downloaded files<input type="file" id="files" multiple accept=".zip,.csv" hidden></label>
-    <a class="btn" id="save" href="/logs/viewer" download="rallydash-viewer.html">Save this page to use at home</a>
+    <a class="btn" id="save" href="/logs/viewer">Save this page to use at home</a>
   </div>
   <p class="bad" id="lbad" role="alert"></p>
   <div id="runs"></div>
@@ -645,7 +645,7 @@ async function show(name, src, extra) {
   $('list').hidden = true; $('view').hidden = false; $('title').textContent = when(name);
   $('vbad').textContent = ''; $('vnote').textContent = ''; $('tilesum').textContent = ''; $('charts').textContent = '';
   $('mapcard').hidden = $('gripcard').hidden = $('stagepick').hidden = true;
-  $('zip').hidden = SAVED || PHONE || !extra.zip; $('zip').href = '/logs/' + name + '.zip'; $('zip').download = 'rallydash-' + name + '.zip';
+  $('zip').hidden = SAVED || PHONE || !extra.zip; $('zip').href = '/logs/' + name + '.zip';
   const read = async k => {
     if (!src[k]) return;
     try {
@@ -733,6 +733,8 @@ if (!WEBSITE && !PHONE) {
   addEventListener('drop', e => { e.preventDefault(); $('drop').hidden = true; const f = [...e.dataTransfer.files]; if (f.length) openFiles(f); });
 }
 
+// No download attribute on links to the controller (2.27.1): with it, the browser checks the car's own certificate afresh, refuses it
+// although the user has already gone past the warning, and stops with "Check internet connection". The controller names the files.
 function listRuns() {
   const box = $('runs'); box.textContent = '';
   if (!RUNS.length) box.append(el('p', 'No runs yet. One is recorded each time the engine runs or the car moves.', 'muted'));
@@ -743,9 +745,9 @@ function listRuns() {
     if (!WEBSITE) {
       const v = el('a', 'View', 'btn primary'); v.href = '#' + r.run; acts.append(v);
       if (!PHONE) {
-        const z = el('a', 'Download run', 'btn'); z.href = '/logs/' + r.run + '.zip'; z.download = 'rallydash-' + r.run + '.zip'; acts.append(z);
+        const z = el('a', 'Download run', 'btn'); z.href = '/logs/' + r.run + '.zip'; acts.append(z);
         const m = el('details'); m.append(el('summary', 'Separate files, for a spreadsheet'));
-        for (const k of ['gps', 'motion', 'engine', 'stage']) if (r.files[k]) { const a = el('a', WORD[k] + ' (' + size(r.files[k].bytes) + ')'); a.href = '/logs/' + r.files[k].name; a.download = r.files[k].name; m.append(a); }
+        for (const k of ['gps', 'motion', 'engine', 'stage']) if (r.files[k]) { const a = el('a', WORD[k] + ' (' + size(r.files[k].bytes) + ')'); a.href = '/logs/' + r.files[k].name; m.append(a); }
         d.append(m);
       }
     }

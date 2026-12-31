@@ -1085,6 +1085,14 @@ public final class Tests {
             c = (java.net.HttpURLConnection) new java.net.URL(at + "/logs/viewer").openConnection();
             check(String.valueOf(c.getHeaderField("Content-Disposition")).contains("rallydash-viewer.html") && "the page".equals(new String(all(c.getInputStream()), StandardCharsets.UTF_8)),
                     "runs: the page, to keep");
+            // 2.27.1: with a download attribute, browsers check the car's own certificate afresh, and refuse it
+            StringBuilder bad = new StringBuilder();
+            File[] pages = new File("controller/src/main/assets/web").listFiles((d, n) -> n.endsWith(".html"));
+            for (File p : pages == null ? new File[0] : pages) {
+                String s = new String(java.nio.file.Files.readAllBytes(p.toPath()), StandardCharsets.UTF_8);
+                if (s.matches("(?s).*<a\\b[^>]*\\sdownload\\b(?!=\"' \\+).*") || p.getName().equals("runs.html") && s.contains(".download =")) bad.append(p.getName()).append(' ');
+            }
+            check(pages != null && pages.length > 5 && bad.length() == 0, "pages: no download attribute on links to the controller: " + bad);
         } finally {
             e.stop();
         }

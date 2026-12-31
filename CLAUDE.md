@@ -60,7 +60,7 @@ All need Android 11 or newer (`minSdk 30`, the owner's decision, 30 Dec 2026).
 - **Publish to every car:** `.\publish-apks.ps1` (AWS profile `rallytracker`). Controllers fetch it within 30
   minutes; the tablets and camera then update from their controller (never while a stage timer runs).
 - **Tests:** `bash devtest/run_tests.sh` (Linux or WSL). Needs Java 17, python3 with botocore, openssl and
-  mosquitto. At 2.27.0 it ran **952 checks, 0 failed**. It compares the core with what the original Raspberry Pi
+  mosquitto. At 2.27.1 it ran **953 checks, 0 failed**. It compares the core with what the original Raspberry Pi
   programs produced: those results are saved in `devtest/fixtures/` (ECU decoding, the tracking message character
   for character, GPS parsing, trip distances), and must keep matching. `--fixtures` makes them again, only with the
   pidash, pitrack and pitrip folders next to this one. On the owner's PC they run in
@@ -110,6 +110,9 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 
 `runs.html` is one file with no scripts or styles of its own elsewhere (only the fonts), as people save it and open downloaded runs with it (`file:`). Keep it so.
 - It reads the logs in the browser, a byte at a time: motion files are 50 MB or more. Unknown columns are passed over and missing ones left out, so old and new logs both open.
+- **No `download` attribute on a link to the controller, on any page (2.27.1).** Chrome and Edge then check the car's own certificate
+  afresh, refuse it and stop. Send `Content-Disposition` instead. When trying pages in a browser, use https with a self-made
+  certificate and go past the warning; don't tell the browser to ignore certificate errors, as that hides this.
 - It shows the data only. Comparing runs and advice belong to the paid stage analysis (`docs/ANALYSIS-SPEC.md` in rallydash-cloud).
 - Through the account site it only lists the runs; the controller's own screen can view but not download.
 - The street map is OpenStreetMap's own server: fine for a few users, and it must keep its credit. **Its rules don't allow heavy use: choose another
