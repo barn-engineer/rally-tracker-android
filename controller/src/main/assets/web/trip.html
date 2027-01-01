@@ -390,7 +390,8 @@ a { color: inherit; }
 
 <dialog id="remote">
   <h2>Remote buttons</h2>
-  <div class="small">Pair the remote with this phone or tablet in Android's Bluetooth settings first. Then tap Press or Hold beside an action and press that button on the remote (tap again to change it, ✕ to clear it). Hold means kept down for 0.7 s or more. The buttons work on every RallyDash screen of the device the remote is paired with.</div>
+  <div class="row" id="rpairrow" hidden><button class="key go" id="rpair">Pair a Bluetooth remote…</button></div>
+  <div class="small"><span id="rpairhow">Pair the remote with this phone or tablet in Android's Bluetooth settings first.</span> Then tap Press or Hold beside an action and press that button on the remote (tap again to change it, ✕ to clear it). Hold means kept down for 0.7 s or more. The buttons work on every RallyDash screen of the device the remote is paired with.</div>
   <div class="rlearn" id="rlearn"></div>
   <table class="rkeys"><thead><tr><th></th><th class="small">Press</th><th class="small">Hold</th><th></th></tr></thead><tbody id="rrows"></tbody></table>
   <div class="row"><button class="key hold" id="rclear"><i></i>Hold to clear all</button></div>
@@ -1076,6 +1077,13 @@ if (window.RallyDashApp && RallyDashApp.resetPin) {
   $('forgotpin').onclick = () => { $('settings').close(); RallyDashApp.resetPin(); };
   if (RallyDashApp.menu) $('appmenu').onclick = () => { $('settings').close(); RallyDashApp.menu(); };
   else $('appmenu').hidden = true;
+}
+
+// 2.28.0: the Trip app can pair a remote itself (an older one, or a browser, can't: Android's settings there)
+if (window.RallyDashApp && RallyDashApp.pairRemote && String(RallyDashApp.role()).split(':')[0] === 'trip') {
+  $('rpairrow').hidden = false;
+  $('rpairhow').textContent = 'Pair the remote with this tablet first.';
+  $('rpair').onclick = () => RallyDashApp.pairRemote();
 }
 
 // keep the screen on where the browser allows it

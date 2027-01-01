@@ -92,5 +92,5 @@ Things to know:
   kiosk mode for one of them.
 - **Installing other apps** (the camera app, say) from the controller's *Apps* page: turn kiosk mode off first, or
   use *Android's settings*: Android's installer may need a settings page that kiosk mode keeps out of reach.
-- **Bluetooth and USB:** the Dash and Trip apps don't use either. The tablet's Bluetooth and USB charging work as
-  normal; pair any Bluetooth device from *Android's settings* above.
+- **Bluetooth and USB:** the tablet's Bluetooth and USB charging work as normal. On Trip, pair a remote with *SET › Remote
+  buttons › Pair a Bluetooth remote…* (2.28.0). Pair anything else from *Android's settings* above.

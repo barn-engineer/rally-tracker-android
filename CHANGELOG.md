@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.28.0
+
+**Pair a Bluetooth remote from the Trip app**, without looking for Android's Bluetooth settings.
+
+- On the trip tablet: **SET › Remote buttons › Pair a Bluetooth remote…** (also in the menu, which works without the
+  controller). Put the remote in pairing mode, tap it in the list, and tap Pair if Android asks.
+- It then shows each button as you press it, so you know straight away whether the remote is a kind RallyDash can use. It
+  says so if the remote only acts as a mouse or a finger on the screen.
+- What each button does is chosen as before, on the same Remote buttons screen.
+- The first time, Android asks to allow **Nearby devices**. On Android 11 it asks for **Location** instead, which must also be
+  switched on to search: that's Android's rule, and the app doesn't use where the tablet is.
+- Android doesn't let an app connect or forget a remote, only pair it. It normally connects by itself. If it doesn't,
+  **Android's Bluetooth…** is a button in the same box.
+- In kiosk mode the screen is unlocked while the remote pairs, as Android may have a question to show, then locked again.
+  Android's own Bluetooth page asks for the PIN in the locked-down kind.
+
+To deploy: publish the apps, and update both the controller and the trip tablet. Nothing is needed in RallyDash Cloud. **Not yet
+tried with a real remote.**
+
 ## 2.27.3
 
 **Braking and cornering are measured the right way round much sooner, and runs end when the drive does.** Both came from

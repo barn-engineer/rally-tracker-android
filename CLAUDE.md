@@ -106,7 +106,9 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
 - 2.26.1 the controller's screen starting again by itself after it freezes or Android closes its page (`MainActivity`);
 - 2.27.3 in the car: learning which way is forward from bends too (`Motion.gpsFix`), and when a run starts and ends without engine
   data (`DataLogger.gps`). Both were tried on a computer with the readings of a real 15-mile drive (30 Dec 2026), which showed the
-  faults. The Runs page works with that drive, downloaded from the real phone. It had no engine data.
+  faults. The Runs page works with that drive, downloaded from the real phone. It had no engine data;
+- 2.28.0 pairing a Bluetooth remote from the Trip app (`RemotePair`): that Android's question shows, the remote connects by itself
+  afterwards, and kiosk mode's lock comes back. The owner has a Norwii N27 on order (1 Jan 2027).
 
 ## The Runs page (2.27.0)
 

@@ -299,7 +299,8 @@ Every PIN change is sent to the Rally Tracker as an `evt` of type `admin_pin`, s
   - **The menu**: on Dash, hold the dashboard for 2 seconds. On Trip, *SET* › *This tablet* › *Controller settings,
     address…*. On either, hold the black cover when the controller can't be found. It has the controller's settings,
     End the run, the controller's address and *Forgotten the admin PIN…*.
-  - Remote buttons (Bluetooth shutter buttons, keypads, pedals) are paired with the **trip tablet**: the controller
+  - Remote buttons (Bluetooth shutter buttons, keypads, pedals) are paired with the **trip tablet**, in *SET › Remote buttons ›
+    Pair a Bluetooth remote…* (2.28.0) or Android's Bluetooth settings: the controller
     is hidden away with its screen off, and Android only passes key presses to the app on screen.
 
 The rest of this section is about setting up the controller.

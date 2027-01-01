@@ -100,6 +100,7 @@ public class DisplayActivity extends Activity {
     private volatile boolean fetchingApp;                                // asked once per start whether to set up a new controller
     private ValueCallback<Uri[]> fileWanted;                   // the setup page's "car's file", waiting for Android's picker
     static final int PICK_FILE = 41;
+    private final RemotePair remotePair = new RemotePair(this);    // pairing a Bluetooth remote (Trip only, 2.28.0)
 
     /** What this tablet remembers: the controller's address (empty = find it) and its key. */
     static final class Prefs {
@@ -438,6 +439,10 @@ public class DisplayActivity extends Activity {
         String[] items = {"Settings (the controller's)", "Set up the controller…", "Dashboard design", "Apps and updates…",
                 page.equals("trip") ? "Back to the trip meter" : "Back to the dashboard",
                 "End the run", "The controller's address…", "Forgotten the admin PIN…", "Wi-Fi…", "Kiosk mode…"};
+        if (page.equals("trip")) {
+            items = java.util.Arrays.copyOf(items, items.length + 1);
+            items[items.length - 1] = "Pair a Bluetooth remote…";
+        }
         pick("RallyDash " + name + " " + Engine.VERSION, items, which -> {
             switch (which) {
                 case 0: open("/settings?nosetup=1"); break;
@@ -449,7 +454,8 @@ public class DisplayActivity extends Activity {
                 case 6: askControllerAddress(); break;
                 case 7: resetPin(); break;
                 case 8: wifiPage(); break;
-                default: kioskMenu();
+                case 9: kioskMenu(); break;
+                default: remotePair.open();
             }
         });
     }
@@ -611,6 +617,10 @@ public class DisplayActivity extends Activity {
             Kiosk.lock(this);      // pinned: Android asks
             return;
         }
+        if (request == RemotePair.ASK_ON) {
+            remotePair.turnedOn(result == RESULT_OK);
+            return;
+        }
         if (request == PICK_FILE && fileWanted != null) {
             Uri u = result == RESULT_OK && data != null ? data.getData() : null;
             fileWanted.onReceiveValue(u == null ? null : new Uri[]{u});
@@ -618,6 +628,11 @@ public class DisplayActivity extends Activity {
             return;
         }
         super.onActivityResult(request, result, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] perms, int[] results) {
+        if (request == RemotePair.ASK_ALLOW) remotePair.allowed();
     }
 
     private void endRunAsk() {
@@ -704,7 +719,7 @@ public class DisplayActivity extends Activity {
                 .show();
     }
 
-    private void toast(String t) {
+    void toast(String t) {
         android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show();
     }
 
@@ -910,18 +925,52 @@ public class DisplayActivity extends Activity {
 
     /** Android's Wi-Fi choice: a panel over the app (Android 10+), else its Wi-Fi settings. */
     private void openWifiPicker() {
-        if (kioskOn()) {
-            Kiosk.unlock(this);                    // locked again on the way back (onResume)
-        } else if (prefs.simple) {
-            Kiosk.unlock(this);
-            prefs.repin = true;
-            prefs.save(this);
-        }
+        unlockForAndroid();
         try {
             startActivity(new Intent(Build.VERSION.SDK_INT >= 29 ? Settings.Panel.ACTION_WIFI : Settings.ACTION_WIFI_SETTINGS));
         } catch (RuntimeException e) {
             toast("Couldn't open Android's Wi-Fi settings");
         }
+    }
+
+    /** Kiosk mode's lock off while something of Android's shows; it's locked again on the way back (onResume). */
+    void unlockForAndroid() {
+        if (kioskOn()) {
+            Kiosk.unlock(this);
+        } else if (prefs.simple) {
+            Kiosk.unlock(this);
+            prefs.repin = true;
+            prefs.save(this);
+        }
+    }
+
+    /** Kiosk mode's lock back on, if it was taken off for something of Android's. */
+    private void relock() {
+        if (kioskOn()) Kiosk.lock(this);
+        else if (prefs != null && prefs.simple && prefs.repin) {
+            prefs.repin = false;
+            prefs.save(this);
+            Kiosk.lock(this);
+        }
+    }
+
+    /** The same, when Android's part may have shown over the app or not at all. If it's still there, onResume does it. */
+    void lockAgain() {
+        if (resumed) relock();
+    }
+
+    /** One of Android's settings pages. In the locked-down kiosk mode they need its PIN, as in its menu. */
+    void androidSettings(String which) {
+        Runnable go = () -> {
+            unlockForAndroid();
+            try {
+                startActivity(new Intent(which));
+            } catch (RuntimeException e) {
+                toast("Couldn't open Android's settings");
+            }
+        };
+        if (kioskOn()) askPin("Android's settings", "The kiosk PIN, set when kiosk mode was turned on", go);
+        else go.run();
     }
 
     /** Not the device owner: how to make it one (once, with a computer). */
@@ -1039,6 +1088,12 @@ public class DisplayActivity extends Activity {
         @JavascriptInterface
         public void menu() {
             handler.post(DisplayActivity.this::menu);
+        }
+
+        /** The Remote buttons screen's "Pair a Bluetooth remote…" (2.28.0). Only the Trip app may use Bluetooth. */
+        @JavascriptInterface
+        public void pairRemote() {
+            handler.post(() -> { if (page.equals("trip")) remotePair.open(); });
         }
 
         /** This app's version, for the Apps page (is the controller's newer?). */
@@ -1277,12 +1332,7 @@ public class DisplayActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (kioskOn()) Kiosk.lock(this);
-        else if (prefs != null && prefs.simple && prefs.repin) {
-            prefs.repin = false;
-            prefs.save(this);
-            Kiosk.lock(this);
-        }
+        if (!remotePair.busy()) relock();          // mid-pairing, Android may still have a question to show
         handler.removeCallbacks(remotePoll);
         handler.post(remotePoll);
         handler.removeCallbacks(updateTimer);
@@ -1363,6 +1413,7 @@ public class DisplayActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        remotePair.close();
         if (finder != null) finder.stop();
         net.shutdownNow();
         web.destroy();

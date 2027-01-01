@@ -101,6 +101,16 @@ final class Kiosk {
         }
     }
 
+    /** Gives the app permissions without Android asking (the device owner may). What Android won't give stays missing. */
+    static void allow(Context c, String[] permissions) {
+        for (String p : permissions) {
+            try {
+                dpm(c).setPermissionGrantState(admin(c), c.getPackageName(), p, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
     /** Lets the app be a home screen (kiosk mode) or not. Any app may do this to its own parts. */
     static void homeAlias(Context c, boolean on) {
         c.getPackageManager().setComponentEnabledSetting(new ComponentName(c.getPackageName(), HOME_ALIAS),

@@ -1,1 +1,1 @@
-package android.view; public class InputDevice { public String getName(){return "";} public String getDescriptor(){return "";} }
+package android.view; public class InputDevice { public static final int SOURCE_KEYBOARD=0x101; public static int[] getDeviceIds(){return new int[0];} public static InputDevice getDevice(int id){return null;} public boolean isExternal(){return false;} public int getSources(){return 0;} public String getName(){return "";} public String getDescriptor(){return "";} }
