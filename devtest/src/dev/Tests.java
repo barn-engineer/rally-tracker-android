@@ -71,6 +71,7 @@ public final class Tests {
         trip(fx);
         nmea(fx);
         extGps();
+        btPairing();
         motion();
         simDrive();
         obd();
@@ -2428,6 +2429,65 @@ public final class Tests {
         on.put("send_location", true);
         c.apply(on, true);
         check(c.sendLocation && Boolean.TRUE.equals(c.toMap(true).get("send_location")), "send location: turned on, and saved");
+    }
+
+    /** 2.29.0: finding and pairing a Bluetooth adapter from the pages. */
+    static void btPairing() throws Exception {
+        DesktopPlatform.FakeRadio r = new DesktopPlatform.FakeRadio();
+        r.waitMs = 5;
+        BtPairing b = new BtPairing(r);
+        b.command(Json.obj("action", "search"));
+        check(BtPairing.busy, "bluetooth pairing: links wait while it searches");
+        Map<String, Object> s = btDone(b);
+        String all = Json.write(s);
+        check("idle".equals(s.get("state")) && ((java.util.List<?>) s.get("devices")).size() == 7 && !BtPairing.busy, "bluetooth pairing: a search finds the named devices, then ends");
+        check(all.contains("\"OBDII\",\"le\":false,\"paired\":false,\"fits\":[\"obd\"]") && all.contains("\"HC-05\",\"le\":false,\"paired\":false,\"fits\":[\"ecu\"]")
+                && all.contains("\"IOS-Vlink\",\"le\":true") && all.contains("\"Mike's phone\",\"le\":false,\"paired\":false,\"fits\":[]"), "bluetooth pairing: what each could be, from its name");
+        check(all.contains("\"ELM327 both\",\"le\":false"), "bluetooth pairing: one that's both kinds is used as the classic kind");
+        b.command(Json.obj("action", "pair", "address", "AA:00:00:00:00:04"));
+        s = btDone(b);
+        check("paired".equals(s.get("state")) && r.tried.toString().equals("[04:1234, 04:0000]") && Json.write(s).contains("\"HC-05\",\"le\":false,\"paired\":true"),
+                "bluetooth pairing: tries 1234, then 0000");
+        r.tried.clear();
+        b.command(Json.obj("action", "pair", "address", "AA:00:00:00:00:05"));
+        s = btDone(b);
+        check("failed".equals(s.get("state")) && Boolean.TRUE.equals(s.get("ask_pin")) && r.tried.size() == 2, "bluetooth pairing: neither usual PIN: asks for it");
+        b.command(Json.obj("action", "pair", "address", "AA:00:00:00:00:05", "pin_code", "8888"));
+        s = btDone(b);
+        check("paired".equals(s.get("state")) && Boolean.FALSE.equals(s.get("ask_pin")), "bluetooth pairing: and pairs with the one typed");
+        b.command(Json.obj("action", "pair", "address", "AA:00:00:00:00:08"));
+        s = btDone(b);
+        check("failed".equals(s.get("state")) && Boolean.FALSE.equals(s.get("ask_pin")), "bluetooth pairing: a device that doesn't answer isn't about the PIN");
+        for (Map<String, Object> bad : Arrays.asList(Json.obj("action", "pair", "address", "AA:00:00:00:00:03"), Json.obj("action", "pair", "address", "BB:00:00:00:00:01"),
+                Json.obj("action", "pair", "address", "AA:00:00:00:00:02", "pin_code", "12345678901234567"), Json.obj("action", "forget"))) {
+            boolean no = false;
+            try { b.command(bad); } catch (IllegalArgumentException e) { no = true; }
+            check(no, "bluetooth pairing: refused: " + bad);
+        }
+        // tapping one before the search ends: the search gives way, and says nothing more
+        r.waitMs = 60;
+        r.tried.clear();
+        b.command(Json.obj("action", "search"));
+        for (int i = 0; i < 100 && !Json.write(b.status()).contains("OBDII"); i++) Thread.sleep(10);
+        b.command(Json.obj("action", "pair", "address", "AA:00:00:00:00:02"));
+        s = btDone(b);
+        check("paired".equals(s.get("state")) && ((java.util.List<?>) s.get("devices")).size() < 7 && r.tried.size() == 1, "bluetooth pairing: pairs while still searching");
+        b.command(Json.obj("action", "search"));
+        b.command(Json.obj("action", "stop"));
+        check("idle".equals(b.status().get("state")) && !BtPairing.busy, "bluetooth pairing: a search can be stopped");
+        r.no = "Bluetooth is off";
+        b.command(Json.obj("action", "search"));
+        s = btDone(b);
+        check("failed".equals(s.get("state")) && "Bluetooth is off".equals(s.get("message")) && !BtPairing.busy, "bluetooth pairing: says why it can't");
+    }
+
+    static Map<String, Object> btDone(BtPairing b) throws InterruptedException {
+        for (int i = 0; i < 500; i++) {
+            Object st = b.status().get("state");
+            if (!"searching".equals(st) && !"pairing".equals(st)) break;
+            Thread.sleep(10);
+        }
+        return b.status();
     }
 
     static void openApps() {

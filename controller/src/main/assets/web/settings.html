@@ -124,10 +124,11 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
           <option value="can_sim">CAN bus simulator (made-up car)</option>
           <option value="off">Off</option></select></label>
         <label>OBD-II adapter <select data-key="obd_device" class="obdsel"></select>
-          <small>Classic Bluetooth: pair it in Android's Bluetooth settings first (PIN 1234 or 0000).
-          Bluetooth LE adapters don't pair: <a href="#" class="blescan">scan for them</a>.</small></label>
+          </label>
+        <div class="btp" data-kind="obd"></div>
         <label>Bluetooth module <select data-key="bt_device" class="btsel" data-first="The first HC-05 / HC-06 paired"></select>
-          <small>Pair it first in Android's Bluetooth settings (PIN usually 1234). <a href="#" class="refresh">Refresh</a></small></label>
+          <small><a href="#" class="refresh">Refresh</a></small></label>
+        <div class="btp" data-kind="ecu"></div>
         <label>USB adapter <select data-key="usb_device" class="usbsel"></select><small>Only matters with two USB adapters (ECU and GPS) on a hub</small></label>
         <label>USB baud rate <input data-key="baud" type="number" inputmode="numeric"><small>The Speeduino's secondary serial speed</small></label>
       </div>
@@ -174,7 +175,8 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
           <option value="sim">Simulated drive (for testing indoors)</option></select>
           <small>An external receiver with its antenna on the roof keeps a steadier fix</small></label>
         <label>Bluetooth receiver <select data-key="gps_bt_device" class="btsel" data-first="The first with GPS in its name"></select>
-          <small>Pair it first in Android's Bluetooth settings</small></label>
+          </label>
+        <div class="btp" data-kind="gps"></div>
         <label>USB receiver <select data-key="gps_usb_device" class="usbsel"></select></label>
         <label>USB receiver speed (baud) <input data-key="gps_baud" placeholder="auto"><small>auto finds it</small></label>
       </div>
@@ -447,6 +449,7 @@ dialog input { font-size: 28px; letter-spacing: .2em; text-align: center; }
 </dialog>
 
 <script src="fields.js?v=2"></script>
+<script src="btpair.js?v=1"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -535,12 +538,18 @@ function fillObd(sel, want) {
   sel.innerHTML = opts.join('');
   sel.value = want || '';
 }
-all('a.blescan').forEach(a => a.onclick = async ev => {
-  ev.preventDefault();
-  a.textContent = 'scanning…';
-  try { bleFound = (await (await fetch('api/devices?ble=1')).json()).ble || []; } catch (_) { bleFound = []; }
-  a.textContent = bleFound.length ? 'found ' + bleFound.length + ': scan again' : 'none found: scan again';
-  all('.obdsel').forEach(s => fillDevices(s, s.value));
+// 2.29.0: find and pair from here. What's chosen goes in the list, and the connection is set to match: Save keeps them
+all('.btp').forEach(box => {
+  const [dev, conn, to] = { obd: ['obd_device', 'link', 'obd'], ecu: ['bt_device', 'link', 'bluetooth'], gps: ['gps_bt_device', 'gps_source', 'bluetooth'] }[box.dataset.kind];
+  btPair(box, box.dataset.kind, post, async d => {
+    if (d.le && !bleFound.some(x => x.address === d.address)) bleFound.push(d);
+    await devices();
+    if (!d.le && !devs.bluetooth.some(x => x.address === d.address)) devs.bluetooth.push(d);   // Android's own list can be a moment behind
+    const f = box.closest('form'), s = f.querySelector('[data-key="' + dev + '"]'), c = f.querySelector('[data-key="' + conn + '"]');
+    fillDevices(s, (d.le ? 'ble:' : '') + d.address);
+    c.value = to;
+    for (const el of [s, c]) el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 });
 async function devices() {
   try { devs = await (await fetch('api/devices')).json(); } catch (_) {}

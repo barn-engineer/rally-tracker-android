@@ -20,7 +20,7 @@ import java.util.Set;
  * the two web servers (8080: the dashboard, the settings and status page, the logs; 8090: the trip meter).
  */
 public final class Engine {
-    public static final String VERSION = "2.28.0";
+    public static final String VERSION = "2.29.0";
     /** Different at each start: the pages reload their settings when it changes (as pidash's run_id). */
     public final String runId = Long.toHexString(System.currentTimeMillis());
 
@@ -1702,6 +1702,9 @@ public final class Engine {
                     res.json(200, Json.obj("bluetooth", pf.btDevices(), "usb", pf.usbDevices(),
                             "ble", "1".equals(req.param("ble")) ? pf.bleScan(5000) : null));
                     return;
+                case "/api/bluetooth":
+                    res.json(200, pf.bluetooth() == null ? Json.obj("ok", false, "message", "No Bluetooth here") : pf.bluetooth().status());
+                    return;
                 case "/api/certs": {
                     List<Object> out = new ArrayList<>();
                     File dir = new File(pf.filesDir(), "certs");
@@ -1734,6 +1737,7 @@ public final class Engine {
                     if (p.startsWith("/fonts/") && p.indexOf("..") < 0 && asset(res, p.substring(1))) return;
                     if (p.equals("/fields.js") && asset(res, "fields.js")) return;
                     if (p.equals("/batteries.js") && asset(res, "batteries.js")) return;
+                    if (p.equals("/btpair.js") && asset(res, "btpair.js")) return;
                     if (p.equals("/qrcode.js") && asset(res, "qrcode.js")) return;
                     if (p.startsWith("/logs/")) {
                         String name = p.substring(6);
@@ -1821,6 +1825,16 @@ public final class Engine {
             if (!allowed(req, body, res)) return;
             try {
                 res.json(200, Json.obj("ok", true, "message", gears.command(body)));
+            } catch (IllegalArgumentException e) {
+                res.json(400, Json.obj("ok", false, "message", e.getMessage()));
+            }
+            return;
+        }
+        if (p.equals("/api/bluetooth")) {
+            if (!allowed(req, body, res)) return;
+            try {
+                if (pf.bluetooth() == null) throw new IllegalArgumentException("No Bluetooth here");
+                res.json(200, pf.bluetooth().command(body));
             } catch (IllegalArgumentException e) {
                 res.json(400, Json.obj("ok", false, "message", e.getMessage()));
             }

@@ -92,7 +92,8 @@ section[hidden] { display: none; }
   <h2>2. Engine data</h2>
   <div id="linkChoices"></div>
   <div class="field" id="devBox" hidden><label for="dev" id="devLabel">Device</label><select id="dev"></select>
-    <p class="muted" id="devNote" style="margin:4px 0 0"></p></div>
+    <p class="muted" id="devNote" style="margin:4px 0 0"></p>
+    <div id="devPair" data-save="Use this and test it"></div></div>
   <div class="field" id="ecuBox" hidden><label for="ecu">ECU</label><select id="ecu"></select>
     <p class="muted" id="ecuNote" style="margin:4px 0 0"></p></div>
   <button type="button" id="linkSave">Use this and test it</button>
@@ -103,7 +104,8 @@ section[hidden] { display: none; }
 <section data-step="gps" hidden>
   <h2>3. GPS</h2>
   <div id="gpsChoices"></div>
-  <div class="field" id="gpsDevBox" hidden><label for="gpsDev">Receiver</label><select id="gpsDev"></select></div>
+  <div class="field" id="gpsDevBox" hidden><label for="gpsDev">Receiver</label><select id="gpsDev"></select>
+    <div id="gpsPair" data-save="Use this"></div></div>
   <button type="button" id="gpsSave">Use this</button>
   <div class="live" id="gpsLive"></div>
 </section>
@@ -141,6 +143,7 @@ section[hidden] { display: none; }
 <div class="nav"><button type="button" id="back">Back</button><span class="grow"></span><button type="button" class="primary" id="next">Next</button></div>
 </div>
 
+<script src="btpair.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = t => String(t ?? '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[c]);
@@ -308,7 +311,7 @@ $('restore').onclick = async () => {
 
 // ------------------------------------------------------------ 2. engine data
 const LINKS = [
-  { v: 'bluetooth', t: 'Speeduino over Bluetooth', s: 'The HC-05 module in the car, paired in Android first' },
+  { v: 'bluetooth', t: 'Speeduino over Bluetooth', s: 'The HC-05 module in the car' },
   { v: 'usb', t: 'Speeduino over USB', s: 'A USB serial cable on an OTG adapter' },
   { v: 'obd', t: 'OBD-II adapter', s: 'An ELM327 adapter (Vgate iCar, Veepeak…) in the car\'s OBD-II port' },
   { v: 'can', t: 'CAN bus (experimental)', s: 'A USB CAN adapter wired to a MaxxECU, Haltech, MegaSquirt or other ECU. It only listens' },
@@ -335,7 +338,7 @@ function drawDev() {
   if (linkPick === 'bluetooth') {
     $('devLabel').textContent = 'Bluetooth module'; cur = c.bt_device || '';
     opts = [['', 'The first paired module called HC-05 or similar']].concat(devs.bluetooth.map(d => [d.address, d.name + ' (' + d.address + ')']));
-    $('devNote').textContent = 'Not listed? Pair it in Android\'s Bluetooth settings (PIN 1234), then come back.';
+    $('devNote').textContent = '';
   } else if (linkPick === 'usb') {
     $('devLabel').textContent = 'USB device'; cur = c.usb_device || '';
     opts = [['', 'Find it automatically']].concat(devs.usb.map(d => [d.id, d.name]));
@@ -348,11 +351,27 @@ function drawDev() {
     $('devLabel').textContent = 'OBD-II adapter'; cur = c.obd_device || '';
     opts = [['', 'The first paired adapter with OBD, ELM or Vgate in its name']].concat(devs.bluetooth.map(d => [d.address, d.name + ' (paired)']))
       .concat(ble.map(d => ['ble:' + d.address, d.name + ' (Bluetooth LE)']));
-    $('devNote').innerHTML = 'Ignition on. Classic adapters: pair in Android first. Bluetooth LE adapters: <a href="#" id="bleScan">scan for them</a>.';
-    const a = $('bleScan');
-    if (a) a.onclick = async ev => { ev.preventDefault(); a.textContent = 'scanning…'; try { ble = (await (await fetch('api/devices?ble=1')).json()).ble || []; } catch (_) {} drawDev(); };
+    $('devNote').textContent = '';
   }
   sel.innerHTML = opts.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+  pairBox('devPair', { bluetooth: 'ecu', obd: 'obd' }[linkPick], sel);
+}
+// 2.29.0: find and pair from here. A fresh box for each kind, so one kind's search isn't shown for another
+function pairBox(id, kind, sel) {
+  const old = $(id);
+  if (kind && old.dataset.kind === kind) return;
+  const box = old.cloneNode(false);
+  old.replaceWith(box);
+  box.dataset.kind = kind || '';
+  if (!kind) return;
+  btPair(box, kind, post, async d => {
+    try { devs = await (await fetch('api/devices')).json(); } catch (_) {}
+    if (!d.le && !devs.bluetooth.some(x => x.address === d.address)) devs.bluetooth.push(d);   // Android's own list can be a moment behind
+    if (d.le && !ble.some(x => x.address === d.address)) ble.push(d);
+    if (kind === 'gps') drawGpsDev(); else drawDev();
+    sel.value = (d.le ? 'ble:' : '') + d.address;
+    unsaved = true;
+  });
 }
 function drawEcu(c) {
   $('ecuBox').hidden = !['can', 'can_sim'].includes(linkPick);
@@ -385,7 +404,7 @@ async function liveLink() {
 const GPSES = [
   { v: 'tablet', t: 'This phone\'s own GPS' },
   { v: 'usb', t: 'A USB GPS receiver' },
-  { v: 'bluetooth', t: 'A Bluetooth GPS receiver', s: 'Pair it in Android first' },
+  { v: 'bluetooth', t: 'A Bluetooth GPS receiver', s: 'Its own battery or power; found and paired below' },
   { v: 'sim', t: 'Simulated drive (for testing)' }];
 let gpsPick = null, gpsTimer = null;
 async function drawGps() {
@@ -402,6 +421,7 @@ function drawGpsDev() {
   const list = bt ? [['', 'The first paired GPS']].concat(devs.bluetooth.map(d => [d.address, d.name])) : [['', 'Find it automatically']].concat(devs.usb.map(d => [d.id, d.name]));
   const cur = bt ? c.gps_bt_device : c.gps_usb_device;
   $('gpsDev').innerHTML = list.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+  pairBox('gpsPair', bt ? 'gps' : '', $('gpsDev'));
 }
 $('gpsSave').onclick = async () => {
   const b = { gps_source: gpsPick };

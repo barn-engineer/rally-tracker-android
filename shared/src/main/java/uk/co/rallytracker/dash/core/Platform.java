@@ -34,6 +34,9 @@ public interface Platform {
     /** The paired Bluetooth devices: [{name, address}], empty when Bluetooth is off or not allowed. */
     List<Map<String, Object>> btDevices();
 
+    /** 2.29.0: finding and pairing Bluetooth adapters from RallyDash's pages, or null where there's no Bluetooth. */
+    default BtPairing bluetooth() { return null; }
+
     /** USB serial adapters plugged in: [{name, id}]. */
     List<Map<String, Object>> usbDevices();
 

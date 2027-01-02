@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import uk.co.rallytracker.dash.core.BtPairing;
 import uk.co.rallytracker.dash.core.Config;
 import uk.co.rallytracker.dash.core.Json;
 import uk.co.rallytracker.dash.core.Platform;
@@ -30,9 +31,11 @@ import uk.co.rallytracker.dash.core.Transport;
 
 final class AndroidPlatform implements Platform {
     private final Context ctx;
+    private final BtPairing pairing;
 
     AndroidPlatform(Context ctx) {
         this.ctx = ctx.getApplicationContext();
+        pairing = new BtPairing(new BtRadio(this.ctx));
     }
 
     @Override public File filesDir() { return ctx.getFilesDir(); }
@@ -128,6 +131,8 @@ final class AndroidPlatform implements Platform {
         return out;
     }
 
+    @Override public BtPairing bluetooth() { return pairing; }
+
     @Override
     public List<Map<String, Object>> usbDevices() {
         List<Map<String, Object>> out = new ArrayList<>();
@@ -196,7 +201,7 @@ final class AndroidPlatform implements Platform {
         List<Map<String, Object>> out;
         synchronized (found) { out = new ArrayList<>(found.values()); }
         // likely OBD-II adapters first
-        out.sort((x, y) -> Boolean.compare(BtTransport.looksLikeObd((String) y.get("name")), BtTransport.looksLikeObd((String) x.get("name"))));
+        out.sort((x, y) -> Boolean.compare(BtPairing.looksLikeObd((String) y.get("name")), BtPairing.looksLikeObd((String) x.get("name"))));
         return out;
     }
 

@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.util.Set;
 import java.util.UUID;
 
+import uk.co.rallytracker.dash.core.BtPairing;
 import uk.co.rallytracker.dash.core.Log;
 import uk.co.rallytracker.dash.core.Transport;
 
@@ -42,18 +43,6 @@ final class BtTransport implements Transport {
         this.obd = obd;
     }
 
-    static boolean looksLikeObd(String n) {
-        String u = n.toUpperCase(java.util.Locale.ROOT);
-        return u.contains("OBD") || u.contains("ELM") || u.contains("VLINK") || u.contains("V-LINK") || u.contains("VGATE")
-                || u.contains("ICAR") || u.contains("VEEPEAK") || u.contains("KONNWEI") || u.contains("MAXI") || u.contains("AUTEL");
-    }
-
-    static boolean looksLikeGps(String n) {
-        String u = n.toUpperCase(java.util.Locale.ROOT);
-        return u.contains("GPS") || u.contains("GNSS") || u.contains("GLO") || u.contains("BAD ELF")
-                || u.contains("QSTARZ") || u.contains("BT-Q") || u.contains("DUAL XGPS") || u.contains("RACEBOX");
-    }
-
     /**
      * The paired device named in the settings (address or name); otherwise for the engine the first called
      * HC-05 / HC-06, for a GPS the first with GPS (or a known receiver's name) in its name.
@@ -61,8 +50,8 @@ final class BtTransport implements Transport {
     static BluetoothDevice pick(BluetoothAdapter a, String want, boolean gps) throws IOException {
         Set<BluetoothDevice> paired = a.getBondedDevices();
         if (paired == null || paired.isEmpty()) {
-            throw new IOException(gps ? "No Bluetooth devices paired: pair the GPS receiver in Android's Bluetooth settings"
-                    : "No Bluetooth devices paired: pair the HC-05 in Android's Bluetooth settings (PIN 1234)");
+            throw new IOException(gps ? "No Bluetooth devices paired: find and pair the GPS receiver in Settings"
+                    : "No Bluetooth devices paired: find and pair the HC-05 in Settings, Engine link");
         }
         for (BluetoothDevice d : paired) {
             String n = d.getName() == null ? "" : d.getName();
@@ -70,12 +59,11 @@ final class BtTransport implements Transport {
         }
         if (!want.isEmpty()) throw new IOException(want + " is not paired with this tablet");
         if (gps) {
-            for (BluetoothDevice d : paired) if (d.getName() != null && looksLikeGps(d.getName())) return d;
+            for (BluetoothDevice d : paired) if (d.getName() != null && BtPairing.looksLikeGps(d.getName())) return d;
             throw new IOException("Choose the GPS receiver in Settings (none of the paired devices is called GPS)");
         }
         for (BluetoothDevice d : paired) {
-            String n = d.getName() == null ? "" : d.getName().toUpperCase();
-            if (n.startsWith("HC-0") || n.startsWith("HC0") || n.contains("SPEEDUINO")) return d;
+            if (BtPairing.looksLikeEcu(d.getName())) return d;
         }
         throw new IOException("No HC-05 / HC-06 paired: pair it, or choose it in Settings");
     }
@@ -85,11 +73,11 @@ final class BtTransport implements Transport {
         if (paired != null) {
             for (BluetoothDevice d : paired) {
                 String n = d.getName() == null ? "" : d.getName();
-                if (want.isEmpty() ? looksLikeObd(n) : (d.getAddress().equalsIgnoreCase(want) || n.equalsIgnoreCase(want))) return d;
+                if (want.isEmpty() ? BtPairing.looksLikeObd(n) : (d.getAddress().equalsIgnoreCase(want) || n.equalsIgnoreCase(want))) return d;
             }
         }
         throw new IOException(want.isEmpty()
-                ? "No OBD-II adapter paired: pair it in Android's Bluetooth settings (PIN 1234 or 0000), or for a Bluetooth LE one, scan for it in Settings"
+                ? "No OBD-II adapter chosen or paired: find it in Settings, Engine link"
                 : want + " is not paired with this device");
     }
 
@@ -98,6 +86,7 @@ final class BtTransport implements Transport {
         BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
         if (a == null) throw new IOException("This tablet has no Bluetooth");
         if (!a.isEnabled()) throw new IOException("Bluetooth is switched off");
+        if (BtPairing.busy) throw new IOException("Waiting for the Bluetooth search or pairing to finish");   // connecting would stop it
         BluetoothDevice d;
         try {
             d = obd ? pickObd(a, want) : pick(a, want, gps);

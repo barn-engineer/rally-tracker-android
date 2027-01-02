@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.29.0
+
+**Find and pair the car's Bluetooth adapter from RallyDash**, without Android's Bluetooth settings on the controller phone.
+
+- In **Settings › Engine link** and in the setup: **Find and pair an OBD-II adapter…** (or the Bluetooth module, or the GPS
+  receiver). Tap yours in the list, then Save. It works from a tablet or laptop too, so a controller hidden in the car
+  can stay there.
+- It tries the usual PINs, 1234 and 0000, by itself. If neither works, it asks for the adapter's own.
+- Bluetooth LE adapters are in the same list. They don't need pairing, so one tap chooses them.
+- The likely ones show first, by name. Anything else nearby is under **Show the other…**.
+- While it searches or pairs, an engine or GPS link that isn't connected waits, as its tries would stop the search.
+- Android may still ask on the phone's own screen for the few adapters without a PIN: the page says so. Bluetooth itself must
+  be on, and RallyDash allowed to use it (**Nearby devices**): the page says if not.
+- Changing these still needs the admin PIN, as for any setting.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud. **Not yet tried with a real adapter.**
+
 ## 2.28.0
 
 **Pair a Bluetooth remote from the Trip app**, without looking for Android's Bluetooth settings.

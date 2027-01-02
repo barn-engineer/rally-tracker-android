@@ -108,7 +108,9 @@ Built and passing the computer tests, but **not yet tried on real devices** (ask
   data (`DataLogger.gps`). Both were tried on a computer with the readings of a real 15-mile drive (30 Dec 2026), which showed the
   faults. The Runs page works with that drive, downloaded from the real phone. It had no engine data;
 - 2.28.0 pairing a Bluetooth remote from the Trip app (`RemotePair`): that Android's question shows, the remote connects by itself
-  afterwards, and kiosk mode's lock comes back. The owner has a Norwii N27 on order (1 Jan 2027).
+  afterwards, and kiosk mode's lock comes back. The owner has a Norwii N27 on order (1 Jan 2027);
+- 2.29.0 finding and pairing an OBD-II adapter, HC-05 or GPS from the controller's pages (`BtPairing`, `BtRadio`): that Android takes
+  the PIN without showing its own question, and that the search finds classic and Bluetooth LE adapters.
 
 ## The Runs page (2.27.0)
 

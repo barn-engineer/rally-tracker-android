@@ -180,11 +180,12 @@ by hand.
 For a car without the Speeduino, plug a Bluetooth ELM327 adapter into the OBD-II port (under the dash, driver's
 side) and choose Settings → Engine link → **OBD-II adapter (ELM327)**.
 
-- **Classic Bluetooth adapters** (most cheap ones, Vgate iCar Pro "Bluetooth" version): pair it in Android's
-  Bluetooth settings first (PIN 1234 or 0000), with the ignition on. Leave Adapter on "first paired adapter",
-  or pick it.
-- **Bluetooth LE adapters** (Vgate iCar Pro BLE, Veepeak BLE, ones sold for iPhone): don't pair them in Android.
-  Tap **scan for them** on the settings page, then pick it from the list.
+- With the ignition on, tap **Find and pair an OBD-II adapter…** there, then yours in the list, then Save (2.29.0). It tries
+  the usual PINs (1234 and 0000) by itself.
+- **Classic Bluetooth adapters** (most cheap ones, Vgate iCar Pro "Bluetooth" version) are paired that way. Pairing in
+  Android's Bluetooth settings works too.
+- **Bluetooth LE adapters** (Vgate iCar Pro BLE, Veepeak BLE, ones sold for iPhone) are in the same list, and aren't
+  paired. Don't pair them in Android.
 - Close any other OBD app (Torque, Car Scanner): an adapter talks to one app at a time.
 - Status page → Engine shows the adapter, the car's protocol and how many values it offers. Expect about
   5–10 readings a second; cars on older K-line protocols are slower.
@@ -338,7 +339,8 @@ gateway, and it sends its beacon on the hotspot too), and it uses mobile data fo
 
 ## First run (the controller)
 
-1. **Pair the HC-05.** Pair it in Android's Bluetooth settings while the ECU is powered. The PIN is usually 1234.
+1. **Pair the HC-05.** With the ECU powered, use *Find and pair a Bluetooth module…* in the setup or Settings › Engine link
+   (2.29.0). Android's Bluetooth settings work too; the PIN is usually 1234.
 2. **Open RallyDash Controller.** Allow Location ("While using the app"), Nearby devices and
    Notifications. Its screen shows the address and a setup code.
 3. **On the dash or trip tablet** (or a laptop at that address), enter the setup code, set the admin PIN (note the
@@ -354,7 +356,7 @@ gateway, and it sends its beacon on the hotspot too), and it uses mobile data fo
      The speed (baud) is found by itself. To use the ECU's USB adapter as well, use a small OTG hub, ideally one
      with power pass-through so the tablet charges. The app tells the two apart because the GPS talks without
      being asked. If it ever picks the wrong one, choose each by name under *USB adapter* and *USB receiver*.
-   - **Bluetooth**: pair the receiver in Android's Bluetooth settings first, then pick it under *Bluetooth receiver*.
+   - **Bluetooth**: *Find and pair a GPS receiver…*, then Save.
      It can share Bluetooth with the HC-05.
    - The GPS card at the top shows the receiver and its fixes a second. However fast it is, AWS gets one message a
      second (*Messages a second* in the AWS tracker card), with the fixes in between in each message.
