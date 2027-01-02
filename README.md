@@ -242,7 +242,7 @@ needed: the tablets do it all.
 
 **The tablet's menu** (hold the dashboard for 2 s, or on the trip meter *SET* › *This tablet* › *Controller
 settings, setup, address…*; or hold the black cover while the controller can't be found) has the controller's
-**Settings**, **Set up the controller…** (to run the setup again, or restore a car's saved setup),
+**Settings and status**, **Set up a new car or restore…** (the setup again, or a car's saved setup; *Set up the controller…* until it's done),
 **Dashboard design**, *End the run*, the controller's address and *Forgotten the admin PIN…*. The settings and
 setup pages have *Back to the dashboard* (or trip meter). Changes need the admin PIN.
 

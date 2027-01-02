@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.29.1
+
+**A clearer menu on the Dash and Trip tablets.** "Settings" and "Set up the controller" looked like the same thing.
+
+- **Settings and status** is at the top: for checking or changing one thing.
+- **Set up a new car or restore…** is now at the bottom: the step-by-step setup, for a new car or a replacement phone. Until a
+  controller's setup has been finished it's still called **Set up the controller…**, and is at the top.
+- On Trip, **Pair a Bluetooth remote…** and **Wi-Fi…** have moved up, above the things needed less often. Wi-Fi has on Dash too.
+- The pages themselves are as they were.
+
+To deploy: publish the apps. Nothing is needed in RallyDash Cloud.
+
 ## 2.29.0
 
 **Find and pair the car's Bluetooth adapter from RallyDash**, without Android's Bluetooth settings on the controller phone.

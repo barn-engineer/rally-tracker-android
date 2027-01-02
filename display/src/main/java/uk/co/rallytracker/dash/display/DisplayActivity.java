@@ -96,6 +96,7 @@ public class DisplayActivity extends Activity {
     private Runnable holdRun;
     private boolean resumed;
     private boolean setupAsked;
+    private volatile boolean setupDone = true;      // the controller's answer (checkSetup); most are, so until it has answered
     private final java.util.Set<String> updateAsked = new java.util.HashSet<>();   // versions already offered this start
     private volatile boolean fetchingApp;                                // asked once per start whether to set up a new controller
     private ValueCallback<Uri[]> fileWanted;                   // the setup page's "car's file", waiting for Android's picker
@@ -435,29 +436,23 @@ public class DisplayActivity extends Activity {
 
     /** Held on the dashboard or the cover, or from the trip meter's settings. */
     void menu() {
-        String name = page.equals("trip") ? "Trip" : "Dash";
-        String[] items = {"Settings (the controller's)", "Set up the controller…", "Dashboard design", "Apps and updates…",
-                page.equals("trip") ? "Back to the trip meter" : "Back to the dashboard",
-                "End the run", "The controller's address…", "Forgotten the admin PIN…", "Wi-Fi…", "Kiosk mode…"};
-        if (page.equals("trip")) {
-            items = java.util.Arrays.copyOf(items, items.length + 1);
-            items[items.length - 1] = "Pair a Bluetooth remote…";
-        }
-        pick("RallyDash " + name + " " + Engine.VERSION, items, which -> {
-            switch (which) {
-                case 0: open("/settings?nosetup=1"); break;
-                case 1: open("/setup"); break;
-                case 2: open("/design"); break;
-                case 3: open("/apps"); break;
-                case 4: if (host != null) web.loadUrl(home()); break;
-                case 5: endRunAsk(); break;
-                case 6: askControllerAddress(); break;
-                case 7: resetPin(); break;
-                case 8: wifiPage(); break;
-                case 9: kioskMenu(); break;
-                default: remotePair.open();
-            }
-        });
+        boolean trip = page.equals("trip");
+        Map<String, Runnable> m = new java.util.LinkedHashMap<>();
+        // 2.29.1: the setup is for a new car or phone, so it's only at the top until it has been finished
+        if (!setupDone) m.put("Set up the controller…", () -> open("/setup"));
+        m.put("Settings and status", () -> open("/settings?nosetup=1"));
+        m.put("Dashboard design", () -> open("/design"));
+        m.put("Apps and updates…", () -> open("/apps"));
+        m.put(trip ? "Back to the trip meter" : "Back to the dashboard", () -> { if (host != null) web.loadUrl(home()); });
+        m.put("End the run", this::endRunAsk);
+        if (trip) m.put("Pair a Bluetooth remote…", remotePair::open);
+        m.put("Wi-Fi…", this::wifiPage);
+        m.put("The controller's address…", this::askControllerAddress);
+        m.put("Forgotten the admin PIN…", this::resetPin);
+        m.put("Kiosk mode…", this::kioskMenu);
+        if (setupDone) m.put("Set up a new car or restore…", () -> open("/setup"));
+        String[] items = m.keySet().toArray(new String[0]);
+        pick("RallyDash " + (trip ? "Trip" : "Dash") + " " + Engine.VERSION, items, which -> m.get(items[which]).run());
     }
 
     /** One of the controller's pages (settings, setup, design) on this tablet. */
@@ -473,7 +468,7 @@ public class DisplayActivity extends Activity {
      * so no laptop is needed. "Not now" leaves it in the menu (Set up the controller…).
      */
     private void checkSetup() {
-        if (setupAsked || host == null) return;
+        if (host == null) return;
         String base = "https://" + host + ":" + dashPort;
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/pair/hello").openConnection();
@@ -484,7 +479,9 @@ public class DisplayActivity extends Activity {
             try (InputStream in = c.getInputStream()) {
                 m = Json.parseObject(new String(Files.readAll(in), StandardCharsets.UTF_8));
             }
-            if (!Boolean.TRUE.equals(m.get("paired")) || !Boolean.FALSE.equals(m.get("setup_done"))) return;
+            if (!Boolean.TRUE.equals(m.get("paired"))) return;
+            setupDone = !Boolean.FALSE.equals(m.get("setup_done"));      // every time: the menu goes by it
+            if (setupDone || setupAsked) return;
         } catch (Exception e) {
             return;
         }
